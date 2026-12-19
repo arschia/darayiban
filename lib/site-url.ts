@@ -24,8 +24,11 @@ export function getSiteUrl() {
 }
 
 export function getAuthRedirectUrl() {
-  if (typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-    return normalizeSiteUrl(window.location.origin);
+  if (typeof window !== "undefined") {
+    const { hostname, origin } = window.location;
+    if (["localhost", "127.0.0.1"].includes(hostname) || hostname.endsWith(".vercel.app")) {
+      return normalizeSiteUrl(origin);
+    }
   }
 
   return getSiteUrl();
