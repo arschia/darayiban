@@ -23,6 +23,8 @@ export default function Home() {
   const [mobilletTest, setMobilletTest] = useState(false);
 
   useEffect(() => {
+    (window as Window & { __hydrated?: boolean }).__hydrated = true;
+    document.getElementById("darayiban-boot-watchdog")?.remove();
     let active = true;
     const timeout = window.setTimeout(() => {
       if (active) setLoading(false);
