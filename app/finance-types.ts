@@ -6,6 +6,7 @@ export type ViewId =
   | "obligations"
   | "assets"
   | "budget"
+  | "mobillet"
   | "academy"
   | "install"
   | "notifications"

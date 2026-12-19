@@ -87,6 +87,7 @@ const navItems: Array<{ id: ViewId; label: string; icon: typeof LayoutDashboard 
   { id: "obligations", label: "بدهی و طلب", icon: HandCoins },
   { id: "assets", label: "دارایی‌ها", icon: Coins },
   { id: "budget", label: "بودجه‌بندی", icon: Target },
+  { id: "mobillet", label: "موبایلت سامان", icon: Landmark },
   { id: "academy", label: "آموزش", icon: BookOpen },
   { id: "notifications", label: "اعلان‌ها", icon: Bell },
   { id: "install", label: "نصب برنامه", icon: Download },
@@ -621,8 +622,8 @@ function AcademyView({ tokens, userId, refreshTokens, onSynced }: { tokens: Auto
 }`}</pre></div></article>
         <article className="panel lesson-card"><span>۴</span><div><h2>Shortcut آماده را نصب کن</h2><p>روی دکمه زیر بزن تا فایل آماده در اپ Shortcuts آیفون باز شود. پس از نصب، توکن اختصاصی مرحله ۱ را برای اتصال امن وارد کن.</p><a className="primary-button small shortcut-download" href="https://www.icloud.com/shortcuts/53953cc7d23a4424a0bada368f55bd8d" target="_blank" rel="noopener noreferrer"><Download size={17} /> دریافت Shortcut آماده</a></div></article>
       </div>}
-      <article className="panel automation-status"><div><Sparkles size={22} /><div><strong>endpoint فعال و تست شده</strong><p>{nativeAndroid ? "نسخه اندروید، صف آفلاین و اتصال امن از همین endpoint استفاده می‌کنند." : "پیامک آزمایشی بانک سامان با موفقیت به تراکنش برداشت تبدیل شد و داده آزمایشی هم پاک شد."}</p></div></div><span>نسخه ۴</span></article>
       <MobilletPanel userId={userId} onSynced={onSynced} />
+      <article className="panel automation-status"><div><Sparkles size={22} /><div><strong>endpoint فعال و تست شده</strong><p>{nativeAndroid ? "نسخه اندروید، صف آفلاین و اتصال امن از همین endpoint استفاده می‌کنند." : "پیامک آزمایشی بانک سامان با موفقیت به تراکنش برداشت تبدیل شد و داده آزمایشی هم پاک شد."}</p></div></div><span>نسخه ۴</span></article>
     </section>
   );
 }
@@ -1140,6 +1141,7 @@ export function FinanceApp({ session }: { session: Session }) {
           {activeView === "obligations" && <ObligationsView obligations={obligations} currency={currency} openModal={() => setModal("obligation")} />}
           {activeView === "assets" && <AssetsView assets={assets} targets={targets} currency={currency} openModal={() => setModal("asset")} />}
           {activeView === "budget" && <BudgetView budgets={budgets} targets={targets} transactions={transactions} currency={currency} openModal={() => setModal("budget")} onDelete={(budget) => void deleteBudget(budget)} />}
+          {activeView === "mobillet" && <section className="data-view academy-view"><ViewHeader kicker="بانک سامان" title="اتصال موبایلت (فقط‌خواندنی)" text="ورود امن فقط برای خواندن حساب‌ها و همگام‌سازی تراکنش‌ها بدون انتقال وجه." /><MobilletPanel userId={userId} onSynced={async () => { await loadData(true); }} /></section>}
           {activeView === "academy" && <AcademyView tokens={tokens} userId={userId} refreshTokens={refreshTokens} onSynced={async () => { await loadData(true); }} />}
           {activeView === "notifications" && <NotificationView preferences={notificationPreferences} deliveries={notificationDeliveries} pushEnabled={pushEnabled} permission={pushPermission} saving={saving} onEnable={enablePushNotifications} onDisable={disablePushNotifications} onSave={saveNotificationPreferences} />}
           {activeView === "install" && <InstallView />}

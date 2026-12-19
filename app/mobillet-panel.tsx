@@ -198,7 +198,7 @@ export function MobilletPanel({
         )}
 
         {status?.state === "otp_required" ? (
-          <form onSubmit={(event) => void handleOtp(event)} style={{ display: "grid", gap: "0.6rem", maxWidth: "360px", marginTop: "0.75rem" }}>
+          <form className="data-form" onSubmit={(event) => void handleOtp(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
             <input
               dir="ltr"
               inputMode="numeric"
@@ -218,7 +218,7 @@ export function MobilletPanel({
             </div>
           </form>
         ) : status?.loggedIn ? (
-          <div style={{ display: "grid", gap: "0.75rem", maxWidth: "460px", marginTop: "0.75rem" }}>
+          <div className="data-form" style={{ maxWidth: "460px", marginTop: "0.75rem" }}>
             {deposits.length > 0 && (
               <select value={selectedDeposit} onChange={(event) => setSelectedDeposit(event.target.value)}>
                 {deposits.map((item) => (
@@ -240,7 +240,7 @@ export function MobilletPanel({
             </div>
           </div>
         ) : (
-          <form onSubmit={(event) => void handleLogin(event)} style={{ display: "grid", gap: "0.6rem", maxWidth: "360px", marginTop: "0.75rem" }}>
+          <form className="data-form" onSubmit={(event) => void handleLogin(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
             <input
               dir="ltr"
               autoComplete="username"
