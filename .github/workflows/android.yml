@@ -13,6 +13,7 @@ on:
       - "capacitor.config.ts"
       - "next.config.ts"
       - "scripts/prepare-android-assets.mjs"
+      - "scripts/android-web-build.mjs"
       - ".github/workflows/android.yml"
   push:
     branches: [main]
@@ -26,6 +27,7 @@ on:
       - "capacitor.config.ts"
       - "next.config.ts"
       - "scripts/prepare-android-assets.mjs"
+      - "scripts/android-web-build.mjs"
       - ".github/workflows/android.yml"
 
 permissions:

@@ -10,7 +10,7 @@
     "dev:vercel": "next dev",
     "build": "next build --webpack",
     "build:vercel": "node scripts/prepare-android-download.mjs && next build --webpack",
-    "build:android:web": "node scripts/run-with-env.mjs NEXT_TELEMETRY_DISABLED=1 CAPACITOR_BUILD=1 -- next build --webpack",
+    "build:android:web": "node scripts/android-web-build.mjs",
     "android:add": "npx cap add android",
     "android:sync": "npm run build:android:web && node scripts/prepare-android-assets.mjs && npx cap sync android",
     "android:open": "npx cap open android",
@@ -19,7 +19,7 @@
     "test": "npm run test:sms && npm run test:assistant && npm run test:mobillet",
     "test:sms": "node --test tests/sms-parser.test.mjs",
     "test:assistant": "node --test tests/assistant-database.test.mjs tests/assistant-edge.test.mjs",
-    "test:mobillet": "node --test tests/mobillet.test.mjs tests/rendered-html.test.mjs",
+    "test:mobillet": "node --test tests/mobillet.test.mjs tests/mobillet-db.test.mjs tests/rendered-html.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "typecheck": "tsc --noEmit"
   },
