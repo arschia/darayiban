@@ -3,9 +3,16 @@ import crypto from "node:crypto";
 export const DEFAULT_MOBILLET_BASE_URL = "https://mobillet.sb24.com/";
 export const MOBILLET_APP_VERSION = "5.8.2";
 export const MOBILLET_COOKIE_NAME = "darayiban_mobillet_session";
+export const MIN_COOKIE_SECRET_LENGTH = 32;
 
-// Only these non-GET upstream routes are permitted. All money-moving and write routes are blocked.
-const ALLOWED_UPSTREAM_POSTS = new Set([
+// Strict upstream allow-lists: only verified safe auth/read paths are permitted.
+export const ALLOWED_UPSTREAM_GETS = new Set([
+  "config",
+  "account/deposits",
+  "transactions",
+]);
+
+export const ALLOWED_UPSTREAM_POSTS = new Set([
   "user/login",
   "verification/generate-code",
   "user/verify-mobile",
@@ -41,11 +48,28 @@ export class MobilletError extends Error {
   code?: number | string;
 
   constructor(message: string, status = 502, code?: number | string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "MobilletError";
     this.status = status;
     this.code = code;
   }
+}
+
+export function redactSecrets(input: string): string {
+  return String(input)
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/(x-api-key|x-selfmali-token|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/("(?:password|pin2|cvv2|accessToken|secret|ecPublicKey|publicKey)"\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"')
+    .replace(/\bIR\d{24}\b/gi, "IR[REDACTED]")
+    .replace(/\b\d{16}\b/g, "[CARD_REDACTED]");
+}
+
+export function isMobilletWebEnabled(): boolean {
+  const flag = process.env.MOBILLET_WEB_ENABLED?.trim();
+  if (flag === "1") return true;
+  if (flag === "0") return false;
+  return process.env.NODE_ENV !== "production";
 }
 
 export function normalizeDigits(value: string): string {
@@ -92,16 +116,21 @@ export function getSessionState(session: MobilletSession | null) {
   };
 }
 
-function getCookieKey(): Buffer | null {
-  const secret = process.env.MOBILLET_COOKIE_SECRET?.trim();
-  if (!secret) return null;
+export function requireCookieSecretKey(): Buffer {
+  const secret = process.env.MOBILLET_COOKIE_SECRET?.trim() ?? "";
+  if (secret.length < MIN_COOKIE_SECRET_LENGTH) {
+    throw new MobilletError(
+      "پیکربندی امنیتی سرور کامل نیست (MOBILLET_COOKIE_SECRET باید حداقل ۳۲ کاراکتر باشد).",
+      503,
+      "COOKIE_SECRET_MISSING",
+    );
+  }
   return crypto.createHash("sha256").update(secret).digest();
 }
 
 export function encodeSessionCookie(session: MobilletSession): string {
+  const key = requireCookieSecretKey();
   const json = JSON.stringify(session);
-  const key = getCookieKey();
-  if (!key) return `plain.${Buffer.from(json, "utf8").toString("base64url")}`;
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([cipher.update(json, "utf8"), cipher.final()]);
@@ -110,25 +139,18 @@ export function encodeSessionCookie(session: MobilletSession): string {
 }
 
 export function decodeSessionCookie(value: string | undefined): MobilletSession | null {
-  if (!value) return null;
+  const key = requireCookieSecretKey();
+  if (!value || !value.startsWith("gcm.")) return null;
   try {
-    if (value.startsWith("gcm.")) {
-      const key = getCookieKey();
-      if (!key) return null;
-      const [, ivB64, tagB64, dataB64] = value.split(".");
-      if (!ivB64 || !tagB64 || !dataB64) return null;
-      const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));
-      decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-      const decrypted = Buffer.concat([
-        decipher.update(Buffer.from(dataB64, "base64url")),
-        decipher.final(),
-      ]);
-      return JSON.parse(decrypted.toString("utf8")) as MobilletSession;
-    }
-    if (value.startsWith("plain.")) {
-      return JSON.parse(Buffer.from(value.slice(6), "base64url").toString("utf8")) as MobilletSession;
-    }
-    return null;
+    const [, ivB64, tagB64, dataB64] = value.split(".");
+    if (!ivB64 || !tagB64 || !dataB64) return null;
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64url"));
+    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataB64, "base64url")),
+      decipher.final(),
+    ]);
+    return JSON.parse(decrypted.toString("utf8")) as MobilletSession;
   } catch {
     return null;
   }
@@ -152,13 +174,24 @@ export async function mobilletRequest<T = Record<string, unknown>>(
   } = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase() as "GET" | "POST";
-  if (method !== "GET" && !(method === "POST" && ALLOWED_UPSTREAM_POSTS.has(route))) {
-    throw new MobilletError(`read-only mode: ${method} ${route} is disabled`, 403);
+  const normalizedRoute = route.replace(/^\/+/, "");
+  if (
+    !/^[a-z0-9/_-]+$/i.test(normalizedRoute) ||
+    normalizedRoute.includes("..") ||
+    normalizedRoute.includes("//")
+  ) {
+    throw new MobilletError("مسیر درخواستی مجاز نیست.", 400);
+  }
+  const allowed =
+    (method === "GET" && ALLOWED_UPSTREAM_GETS.has(normalizedRoute)) ||
+    (method === "POST" && ALLOWED_UPSTREAM_POSTS.has(normalizedRoute));
+  if (!allowed) {
+    throw new MobilletError(`read-only mode: ${method} ${normalizedRoute} is disabled`, 403);
   }
 
   const baseUrl = options.baseUrl ?? getMobilletBaseUrl();
   const baseOrigin = new URL(baseUrl).origin;
-  const url = new URL(route, baseUrl);
+  const url = new URL(normalizedRoute, baseUrl);
   if (url.origin !== baseOrigin) {
     throw new MobilletError("invalid upstream route", 400);
   }
@@ -169,7 +202,7 @@ export async function mobilletRequest<T = Record<string, unknown>>(
 
   const auth = options.auth ?? true;
   if (auth && !session.accessToken) {
-    throw new MobilletError("login required", 401);
+    throw new MobilletError("ابتدا به موبایلت وارد شوید.", 401);
   }
 
   const headers: Record<string, string> = {
@@ -203,7 +236,7 @@ export async function mobilletRequest<T = Record<string, unknown>>(
     });
   } catch {
     throw new MobilletError(
-      "اتصال به سرور موبایلت برقرار نشد (احتمالاً به دلیل IP غیرایرانی یا تایم‌اوت). در صورت استفاده از Vercel، آدرس MOBILLET_BASE_URL ایرانی تنظیم کنید.",
+      "اتصال به سرور موبایلت برقرار نشد.",
       502,
     );
   }
@@ -233,10 +266,10 @@ export async function mobilletRequest<T = Record<string, unknown>>(
     throw new MobilletError("پاسخ غیرمنتظره از سرور موبایلت دریافت شد.", 502);
   }
 
-  const status = data?.status as { code?: number; message?: string } | undefined;
+  const status = data?.status as { code?: number } | undefined;
   const code = status?.code;
   if (typeof code !== "number") {
-    throw new MobilletError("پاسخ بانک فاقد کد وضعیت است.", 502);
+    throw new MobilletError("پاسخ بانک فاقد کد وضعیت عددی است.", 502);
   }
   if (code === 1403) {
     session.trustedDevice = false;
@@ -247,7 +280,8 @@ export async function mobilletRequest<T = Record<string, unknown>>(
     throw new MobilletError("نشست موبایلت منقضی شده؛ دوباره وارد شوید.", 401, code);
   }
   if (!res.ok || code !== 0) {
-    throw new MobilletError(status?.message || "درخواست توسط بانک رد شد.", res.ok ? 422 : 502, code);
+    // Never echo upstream messages or bodies back in error text.
+    throw new MobilletError(`درخواست توسط سرور بانک رد شد (کد ${code}).`, res.ok ? 422 : 502, code);
   }
   return data as T;
 }
@@ -288,7 +322,7 @@ export function normalizeMobilletTransaction(
     kindText.includes("DEPOSIT") ||
     kindText.includes("CREDIT") ||
     raw.isDeposit === true ||
-    rawAmount > 0 && !kindText.includes("WITHDRAW") && !kindText.includes("DEBIT");
+    (rawAmount > 0 && !kindText.includes("WITHDRAW") && !kindText.includes("DEBIT"));
   const type: "deposit" | "withdrawal" = isDeposit ? "deposit" : "withdrawal";
 
   const rawDate = raw.date ?? raw.transactionDate ?? raw.createdAt ?? raw.timestamp;
@@ -316,7 +350,7 @@ export function normalizeMobilletTransaction(
     transaction_time: transactionTime,
     category: "سایر",
     tags: ["موبایلت"],
-    bank_name: "بانک سامان",
+    bank_name: "سامان",
     source: "import",
     external_ref: `mobillet:${String(id).trim()}`,
   };

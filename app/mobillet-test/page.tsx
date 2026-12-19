@@ -1,21 +1,12 @@
-"use client";
+import { notFound } from "next/navigation";
+import { isMobilletWebEnabled } from "../../lib/mobillet";
+import { MobilletTestClient } from "./mobillet-test-client";
 
-import Link from "next/link";
-import { useEffect } from "react";
-import { MobilletPanel } from "../mobillet-panel";
+export const dynamic = "force-dynamic";
 
 export default function MobilletTestPage() {
-  useEffect(() => {
-    (window as Window & { __hydrated?: boolean }).__hydrated = true;
-    document.getElementById("darayiban-boot-watchdog")?.remove();
-  }, []);
-
-  return (
-    <main className="data-view academy-view" dir="rtl" style={{ maxWidth: "680px", margin: "2rem auto", padding: "1rem" }}>
-      <Link className="secondary-button small" href="/" style={{ display: "inline-flex", marginBottom: "1rem" }}>
-        بازگشت به صفحه اصلی
-      </Link>
-      <MobilletPanel testMode onSynced={async () => {}} />
-    </main>
-  );
+  if (!isMobilletWebEnabled()) {
+    notFound();
+  }
+  return <MobilletTestClient />;
 }

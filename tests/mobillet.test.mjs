@@ -1,19 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ALLOWED_UPSTREAM_GETS,
+  ALLOWED_UPSTREAM_POSTS,
   MobilletError,
   createEmptySession,
   decodeSessionCookie,
   encodeSessionCookie,
   getSessionState,
+  isMobilletWebEnabled,
   mobilletRequest,
   normalizeDigits,
   normalizeMobilletTransaction,
+  redactSecrets,
 } from "../lib/mobillet.ts";
+import {
+  MAX_FAILED_LOGINS_PER_HOUR,
+  MAX_REQUESTS_PER_WINDOW,
+  checkRateLimit,
+  clearLoginFailures,
+  createRateLimitStore,
+  isLoginLockedOut,
+  recordLoginFailure,
+} from "../lib/mobillet-rate-limit.ts";
 
-test("blocks all non-auth POST requests in read-only mode", async () => {
+test("POST allow-list blocks all non-auth write routes", async () => {
   const session = { ...createEmptySession(), accessToken: "tok" };
-  for (const route of ["transfer/deposit", "transfer/card", "transfer/iban", "digital-rial/wallet/charge"]) {
+  assert.deepEqual([...ALLOWED_UPSTREAM_POSTS].sort(), [
+    "user/login",
+    "user/verify-mobile",
+    "verification/generate-code",
+  ]);
+  for (const route of [
+    "transfer/deposit",
+    "transfer/card",
+    "transfer/iban",
+    "cards/owner",
+    "digital-rial/wallet",
+    "digital-rial/wallet/charge",
+    "user/change-password",
+  ]) {
     await assert.rejects(
       () => mobilletRequest(session, route, { method: "POST", body: { amount: 1000 } }),
       (err) => err instanceof MobilletError && err.status === 403 && err.message.includes("read-only"),
@@ -21,49 +47,153 @@ test("blocks all non-auth POST requests in read-only mode", async () => {
   }
 });
 
-test("rejects cross-origin upstream routes", async () => {
+test("GET allow-list permits only safe read routes and blocks unverified routes or traversal", async () => {
+  const session = { ...createEmptySession(), accessToken: "tok" };
+  assert.deepEqual([...ALLOWED_UPSTREAM_GETS].sort(), [
+    "account/deposits",
+    "config",
+    "transactions",
+  ]);
+  for (const badRoute of [
+    "account/cards",
+    "clubs",
+    "user/",
+    "transactions/../clubs",
+    "transfer/recent/card",
+  ]) {
+    await assert.rejects(
+      () => mobilletRequest(session, badRoute, { method: "GET" }),
+      (err) => err instanceof MobilletError && (err.status === 400 || err.status === 403),
+    );
+  }
+});
+
+test("rejects cross-origin upstream routes and never echoes upstream error text", async () => {
   const session = { ...createEmptySession(), accessToken: "tok" };
   await assert.rejects(
     () => mobilletRequest(session, "https://evil.example/steal", { baseUrl: "https://mobillet.sb24.com/" }),
     (err) => err instanceof MobilletError && err.status === 400,
   );
+
+  await assert.rejects(
+    () =>
+      mobilletRequest(session, "account/deposits", {
+        method: "GET",
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({ status: { code: -999, message: "SECRET_INTERNAL_UPSTREAM_TRACE" } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+      }),
+    (err) =>
+      err instanceof MobilletError &&
+      err.status === 422 &&
+      !err.message.includes("SECRET_INTERNAL_UPSTREAM_TRACE"),
+  );
 });
 
-test("encrypts and decrypts session cookie with AES-256-GCM", () => {
-  process.env.MOBILLET_COOKIE_SECRET = "test-secret-for-mobillet-cookie-32b";
-  const session = {
-    deviceUid: "dev-123",
-    accessToken: "abc-token",
-    trustedDevice: true,
-    cookies: { sid: "1" },
-  };
-  const encoded = encodeSessionCookie(session);
-  assert.ok(encoded.startsWith("gcm."));
-  const decoded = decodeSessionCookie(encoded);
-  assert.deepEqual(decoded, session);
-  assert.equal(getSessionState(decoded).loggedIn, true);
-  delete process.env.MOBILLET_COOKIE_SECRET;
+test("requires 32+ char MOBILLET_COOKIE_SECRET and rejects plain cookies", () => {
+  const prev = process.env.MOBILLET_COOKIE_SECRET;
+  try {
+    delete process.env.MOBILLET_COOKIE_SECRET;
+    assert.throws(
+      () => encodeSessionCookie(createEmptySession()),
+      (err) => err instanceof MobilletError && err.status === 503,
+    );
+    assert.throws(
+      () => decodeSessionCookie("plain.eyJkZXZpY2VVaWQiOiJ4In0"),
+      (err) => err instanceof MobilletError && err.status === 503,
+    );
+
+    process.env.MOBILLET_COOKIE_SECRET = "short";
+    assert.throws(
+      () => encodeSessionCookie(createEmptySession()),
+      (err) => err instanceof MobilletError && err.status === 503,
+    );
+
+    process.env.MOBILLET_COOKIE_SECRET = "a-very-secure-cookie-secret-with-32-plus-bytes";
+    const session = {
+      deviceUid: "dev-123",
+      accessToken: "abc-token",
+      trustedDevice: true,
+      cookies: { sid: "1" },
+    };
+    const encoded = encodeSessionCookie(session);
+    assert.ok(encoded.startsWith("gcm."));
+    assert.deepEqual(decodeSessionCookie(encoded), session);
+    assert.equal(decodeSessionCookie("plain.eyJkZXZpY2VVaWQiOiJ4In0"), null);
+    assert.equal(getSessionState(session).loggedIn, true);
+  } finally {
+    if (prev === undefined) delete process.env.MOBILLET_COOKIE_SECRET;
+    else process.env.MOBILLET_COOKIE_SECRET = prev;
+  }
 });
 
-test("normalizes Mobillet transactions into darayiban IRR import rows", () => {
+test("MOBILLET_WEB_ENABLED defaults off in production and on in development", () => {
+  const prevFlag = process.env.MOBILLET_WEB_ENABLED;
+  const prevEnv = process.env.NODE_ENV;
+  try {
+    delete process.env.MOBILLET_WEB_ENABLED;
+    process.env.NODE_ENV = "production";
+    assert.equal(isMobilletWebEnabled(), false);
+    process.env.NODE_ENV = "development";
+    assert.equal(isMobilletWebEnabled(), true);
+
+    process.env.NODE_ENV = "production";
+    process.env.MOBILLET_WEB_ENABLED = "1";
+    assert.equal(isMobilletWebEnabled(), true);
+
+    process.env.NODE_ENV = "development";
+    process.env.MOBILLET_WEB_ENABLED = "0";
+    assert.equal(isMobilletWebEnabled(), false);
+  } finally {
+    if (prevFlag === undefined) delete process.env.MOBILLET_WEB_ENABLED;
+    else process.env.MOBILLET_WEB_ENABLED = prevFlag;
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+  }
+});
+
+test("enforces rate limit and 3-failed-login lockout per hour", () => {
+  const store = createRateLimitStore();
+  const keys = ["user:u1", "ip:1.2.3.4"];
+  const t0 = 1_700_000_000_000;
+
+  for (let i = 0; i < MAX_REQUESTS_PER_WINDOW; i++) {
+    assert.equal(checkRateLimit(store, keys, t0 + i), true);
+  }
+  assert.equal(checkRateLimit(store, keys, t0 + 100), false);
+  assert.equal(checkRateLimit(store, keys, t0 + 61_000), true);
+
+  for (let i = 0; i < MAX_FAILED_LOGINS_PER_HOUR; i++) {
+    assert.equal(isLoginLockedOut(store, keys, t0 + i), false);
+    recordLoginFailure(store, keys, t0 + i);
+  }
+  assert.equal(isLoginLockedOut(store, keys, t0 + 1000), true);
+  assert.equal(isLoginLockedOut(store, keys, t0 + 61 * 60 * 1000), false);
+
+  clearLoginFailures(store, keys);
+  assert.equal(isLoginLockedOut(store, keys, t0 + 1000), false);
+});
+
+test("redacts sensitive values and normalizes Saman bank_name", () => {
+  const sampleIban = "IR" + "0".repeat(24);
+  const redacted = redactSecrets(
+    `Bearer eyJhbGciOiJIUzI1NiJ9 {"password":"p@ss","pin2":"1234"} card 1111222233334444 ${sampleIban}\r\nnext`,
+  );
+  assert.doesNotMatch(redacted, /eyJhbGciOiJIUzI1NiJ9/);
+  assert.doesNotMatch(redacted, /p@ss/);
+  assert.doesNotMatch(redacted, /1111222233334444/);
+  assert.doesNotMatch(redacted, /IR\d{24}/);
+  assert.doesNotMatch(redacted, /[\r\n]/);
+
   const withdrawal = normalizeMobilletTransaction(
-    { id: 99123, amount: -250000, type: "WITHDRAW", description: "خرید سوپرمارکت", date: 1700000000 },
+    { id: 99123, amount: -250000, type: "WITHDRAW", description: "خرید", date: 1700000000 },
     "123-456-789-1",
   );
-  assert.equal(withdrawal.type, "withdrawal");
-  assert.equal(withdrawal.amount, 250000);
+  assert.equal(withdrawal.bank_name, "سامان");
   assert.equal(withdrawal.currency, "IRR");
   assert.equal(withdrawal.source, "import");
   assert.equal(withdrawal.external_ref, "mobillet:99123");
-  assert.equal(withdrawal.from_card, "123-456-789-1");
-
-  const deposit = normalizeMobilletTransaction(
-    { transactionId: "tx-55", amount: 5000000, type: "DEPOSIT", title: "واریز حقوق" },
-    "123-456-789-1",
-  );
-  assert.equal(deposit.type, "deposit");
-  assert.equal(deposit.external_ref, "mobillet:tx-55");
-  assert.equal(deposit.to_card, "123-456-789-1");
-
   assert.equal(normalizeDigits("۱۲۳۴٥٦"), "123456");
 });

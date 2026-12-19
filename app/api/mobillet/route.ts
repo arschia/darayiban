@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { supabase } from "../../../lib/supabase";
 import {
   MOBILLET_APP_VERSION,
   MOBILLET_COOKIE_NAME,
@@ -10,32 +11,63 @@ import {
   decodeSessionCookie,
   encodeSessionCookie,
   getSessionState,
+  isMobilletWebEnabled,
   mobilletRequest,
   normalizeDigits,
   normalizeMobilletTransaction,
+  redactSecrets,
+  requireCookieSecretKey,
   sealPassword,
 } from "../../../lib/mobillet";
+import {
+  checkRateLimit,
+  clearLoginFailures,
+  isLoginLockedOut,
+  recordLoginFailure,
+  sharedRateLimitStore,
+} from "../../../lib/mobillet-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 15;
+
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("login"),
-    username: z.string().min(1),
-    password: z.string().min(1),
+    username: z.string().min(1).max(128),
+    password: z.string().min(1).max(256),
   }),
   z.object({ action: z.literal("request_otp") }),
   z.object({ action: z.literal("otp"), code: z.string().min(4).max(10) }),
   z.object({ action: z.literal("accounts") }),
   z.object({
     action: z.literal("transactions"),
-    depositNumber: z.string().min(1),
-    page: z.number().int().min(0).default(0),
+    depositNumber: z.string().min(1).max(64),
+    page: z.number().int().min(0).max(50).default(0),
     size: z.number().int().min(1).max(100).default(30),
   }),
   z.object({ action: z.literal("logout") }),
 ]);
+
+function clientIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+async function authenticateRequest(request: NextRequest): Promise<{ userId: string } | NextResponse> {
+  const authHeader = request.headers.get("authorization") ?? "";
+  const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+  if (!match) {
+    return NextResponse.json({ ok: false, error: "ابتدا وارد حساب کاربری دارایی‌بان شوید." }, { status: 401 });
+  }
+  const { data, error } = await supabase.auth.getUser(match[1]);
+  if (error || !data?.user?.id) {
+    return NextResponse.json({ ok: false, error: "نشست کاربری نامعتبر یا منقضی است." }, { status: 401 });
+  }
+  return { userId: data.user.id };
+}
 
 function setCookie(response: NextResponse, session: MobilletSession | null) {
   if (!session) {
@@ -46,24 +78,64 @@ function setCookie(response: NextResponse, session: MobilletSession | null) {
     name: MOBILLET_COOKIE_NAME,
     value: encodeSessionCookie(session),
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/api/mobillet",
-    maxAge: 60 * 60 * 24,
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
   });
 }
 
 export async function GET(request: NextRequest) {
-  const session = decodeSessionCookie(request.cookies.get(MOBILLET_COOKIE_NAME)?.value);
-  return NextResponse.json({
-    ok: true,
-    readOnly: true,
-    proxyConfigured: Boolean(process.env.MOBILLET_BASE_URL?.trim()),
-    ...getSessionState(session),
-  });
+  if (!isMobilletWebEnabled()) {
+    return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
+  }
+
+  const auth = await authenticateRequest(request);
+  if (auth instanceof NextResponse) return auth;
+
+  const ip = clientIp(request);
+  if (!checkRateLimit(sharedRateLimitStore, [`user:${auth.userId}`, `ip:${ip}`])) {
+    return NextResponse.json({ ok: false, error: "تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید." }, { status: 429 });
+  }
+
+  try {
+    requireCookieSecretKey();
+    const session = decodeSessionCookie(request.cookies.get(MOBILLET_COOKIE_NAME)?.value);
+    return NextResponse.json({
+      ok: true,
+      readOnly: true,
+      proxyConfigured: Boolean(process.env.MOBILLET_BASE_URL?.trim()),
+      ...getSessionState(session),
+    });
+  } catch (error) {
+    const status = error instanceof MobilletError ? error.status : 500;
+    const message = error instanceof Error ? redactSecrets(error.message) : "خطای پیکربندی";
+    return NextResponse.json({ ok: false, error: message }, { status });
+  }
 }
 
 export async function POST(request: NextRequest) {
+  if (!isMobilletWebEnabled()) {
+    return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
+  }
+
+  const auth = await authenticateRequest(request);
+  if (auth instanceof NextResponse) return auth;
+
+  const ip = clientIp(request);
+  const rateKeys = [`user:${auth.userId}`, `ip:${ip}`];
+  if (!checkRateLimit(sharedRateLimitStore, rateKeys)) {
+    return NextResponse.json({ ok: false, error: "تعداد درخواست‌ها زیاد است؛ کمی بعد تلاش کنید." }, { status: 429 });
+  }
+
+  try {
+    requireCookieSecretKey();
+  } catch (error) {
+    const status = error instanceof MobilletError ? error.status : 503;
+    const message = error instanceof Error ? redactSecrets(error.message) : "خطای پیکربندی";
+    return NextResponse.json({ ok: false, error: message }, { status });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -83,6 +155,13 @@ export async function POST(request: NextRequest) {
     return res;
   }
 
+  if (input.action === "login" && isLoginLockedOut(sharedRateLimitStore, rateKeys)) {
+    return NextResponse.json(
+      { ok: false, error: "به دلیل ۳ تلاش ناموفق ورود در یک ساعت اخیر، ورود موقتاً مسدود شد." },
+      { status: 429 },
+    );
+  }
+
   const session = decodeSessionCookie(request.cookies.get(MOBILLET_COOKIE_NAME)?.value) ?? createEmptySession();
 
   try {
@@ -91,44 +170,50 @@ export async function POST(request: NextRequest) {
       delete session.trustedDevice;
       delete session.shouldChangePassword;
       delete session.expiresAt;
-      await configureMobillet(session);
-      if (!session.encryption) throw new MobilletError("کلید رمزنگاری آماده نیست.", 500);
-      const data = await mobilletRequest<{
-        accessToken?: string;
-        trustedDevice?: boolean;
-        shouldChangePassword?: boolean;
-        tokenExpiration?: number;
-      }>(session, "user/login", {
-        method: "POST",
-        auth: false,
-        body: {
-          username: normalizeDigits(input.username.trim()),
-          password: sealPassword(
-            normalizeDigits(input.password),
-            session.encryption.publicKey,
-            session.encryption.secret,
-          ),
-          loginType: "STATIC",
-          appVersion: MOBILLET_APP_VERSION,
-          deviceInfo: {
-            brandModel: "",
-            os: "Windows",
-            osVersion: "10",
-            brand: "",
-            deviceUid: session.deviceUid,
+      try {
+        await configureMobillet(session);
+        if (!session.encryption) throw new MobilletError("کلید رمزنگاری آماده نیست.", 500);
+        const data = await mobilletRequest<{
+          accessToken?: string;
+          trustedDevice?: boolean;
+          shouldChangePassword?: boolean;
+          tokenExpiration?: number;
+        }>(session, "user/login", {
+          method: "POST",
+          auth: false,
+          body: {
+            username: normalizeDigits(input.username.trim()),
+            password: sealPassword(
+              normalizeDigits(input.password),
+              session.encryption.publicKey,
+              session.encryption.secret,
+            ),
+            loginType: "STATIC",
             appVersion: MOBILLET_APP_VERSION,
-            platform: "PWA",
+            deviceInfo: {
+              brandModel: "",
+              os: "Windows",
+              osVersion: "10",
+              brand: "",
+              deviceUid: session.deviceUid,
+              appVersion: MOBILLET_APP_VERSION,
+              platform: "PWA",
+            },
           },
-        },
-      });
-      if (!data.accessToken) throw new MobilletError("توکن ورود از بانک دریافت نشد.", 502);
-      session.accessToken = data.accessToken;
-      session.trustedDevice = data.trustedDevice;
-      session.shouldChangePassword = data.shouldChangePassword;
-      if (Number.isFinite(data.tokenExpiration)) session.expiresAt = data.tokenExpiration;
-      const res = NextResponse.json({ ok: true, ...getSessionState(session) });
-      setCookie(res, session);
-      return res;
+        });
+        if (!data.accessToken) throw new MobilletError("توکن ورود از بانک دریافت نشد.", 502);
+        clearLoginFailures(sharedRateLimitStore, rateKeys);
+        session.accessToken = data.accessToken;
+        session.trustedDevice = data.trustedDevice;
+        session.shouldChangePassword = data.shouldChangePassword;
+        if (Number.isFinite(data.tokenExpiration)) session.expiresAt = data.tokenExpiration;
+        const res = NextResponse.json({ ok: true, ...getSessionState(session) });
+        setCookie(res, session);
+        return res;
+      } catch (loginError) {
+        recordLoginFailure(sharedRateLimitStore, rateKeys);
+        throw loginError;
+      }
     }
 
     if (input.action === "request_otp") {
@@ -191,13 +276,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "عملیات پشتیبانی نمی‌شود." }, { status: 400 });
   } catch (error) {
     const status = error instanceof MobilletError ? error.status : 500;
-    const message = error instanceof Error ? error.message : "خطای نامشخص";
+    const message = error instanceof Error ? redactSecrets(error.message) : "خطای نامشخص";
+    console.error("mobillet_route_error", redactSecrets(message));
     const res = NextResponse.json(
       { ok: false, error: message, code: error instanceof MobilletError ? error.code : undefined },
       { status },
     );
     if (status === 401) setCookie(res, null);
-    else setCookie(res, session);
+    else if (status !== 503) setCookie(res, session);
     return res;
   }
 }

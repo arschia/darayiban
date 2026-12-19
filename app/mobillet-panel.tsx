@@ -46,16 +46,24 @@ export function MobilletPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }, []);
+
   const loadStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/mobillet", { method: "GET" });
+      const headers = await authHeaders();
+      if (!headers.Authorization) return;
+      const res = await fetch("/api/mobillet", { method: "GET", headers });
       if (!res.ok) return;
       const data = await res.json();
       setStatus(data);
       if (data.loggedIn) {
         const accRes = await fetch("/api/mobillet", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...headers },
           body: JSON.stringify({ action: "accounts" }),
         });
         const accData = await accRes.json();
@@ -68,7 +76,7 @@ export function MobilletPanel({
     } catch {
       // Static Capacitor builds do not host /api/mobillet.
     }
-  }, []);
+  }, [authHeaders]);
 
   useEffect(() => {
     if (isNativeAndroidApp()) return;
@@ -81,9 +89,13 @@ export function MobilletPanel({
   if (isNativeAndroidApp()) return null;
 
   async function callApi(payload: Record<string, unknown>) {
+    const headers = await authHeaders();
+    if (!headers.Authorization) {
+      throw new Error("ابتدا باید با حساب دارایی‌بان (ایمیل یا گوگل) وارد شوید.");
+    }
     const res = await fetch("/api/mobillet", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({ ok: false, error: "پاسخ نامعتبر از سرور." }));
