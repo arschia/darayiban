@@ -71,9 +71,11 @@ export function MobilletPanel({
   }, []);
 
   useEffect(() => {
-    if (!isNativeAndroidApp()) {
+    if (isNativeAndroidApp()) return;
+    const id = window.setTimeout(() => {
       void loadStatus();
-    }
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [loadStatus]);
 
   if (isNativeAndroidApp()) return null;

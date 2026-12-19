@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { isNativeAndroidApp } from "../lib/android-sms";
@@ -24,6 +24,12 @@ function GoogleIcon() {
   );
 }
 
+const emptySubscribe = () => () => {};
+const isTestHostname = () => {
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || (host.endsWith(".vercel.app") && host !== "selfmali.vercel.app");
+};
+
 export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [fullName, setFullName] = useState("");
@@ -34,14 +40,8 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
   const [googleLoading, setGoogleLoading] = useState(false);
   const [pendingEmail, setPendingEmail] = useState("");
   const [resending, setResending] = useState(false);
-  const [showMobilletTest, setShowMobilletTest] = useState(false);
+  const showMobilletTest = useSyncExternalStore(emptySubscribe, isTestHostname, () => false);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
-
-  useEffect(() => {
-    const host = window.location.hostname;
-    const isTestHost = host === "localhost" || host === "127.0.0.1" || (host.endsWith(".vercel.app") && host !== "selfmali.vercel.app");
-    setShowMobilletTest(isTestHost);
-  }, []);
 
   useEffect(() => {
     if (!isNativeAndroidApp()) return;

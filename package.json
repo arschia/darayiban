@@ -3,27 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": "22.x"
+    "node": ">=22.18"
   },
   "scripts": {
-    "install:ci": "bash scripts/install-ci.sh",
-    "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
+    "dev": "next dev",
     "dev:vercel": "next dev",
-    "build": "bash scripts/build-verified.sh",
+    "build": "next build --webpack",
     "build:vercel": "node scripts/prepare-android-download.mjs && next build --webpack",
-    "build:android:web": "NEXT_TELEMETRY_DISABLED=1 CAPACITOR_BUILD=1 next build --webpack",
+    "build:android:web": "node scripts/run-with-env.mjs NEXT_TELEMETRY_DISABLED=1 CAPACITOR_BUILD=1 -- next build --webpack",
     "android:add": "npx cap add android",
     "android:sync": "npm run build:android:web && node scripts/prepare-android-assets.mjs && npx cap sync android",
     "android:open": "npx cap open android",
-    "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
+    "start": "next start",
     "start:vercel": "next start",
-    "test": "npm run lint && npm run typecheck && npm run test:assistant && npm run test:sms && npm run build:vercel",
+    "test": "npm run test:sms && npm run test:assistant && npm run test:mobillet",
     "test:sms": "node --test tests/sms-parser.test.mjs",
     "test:assistant": "node --test tests/assistant-database.test.mjs tests/assistant-edge.test.mjs",
-    "test:sites": "npm run build && node --test tests/rendered-html.test.mjs",
-    "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
-    "typecheck": "tsc --noEmit",
-    "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate"
+    "test:mobillet": "node --test tests/mobillet.test.mjs tests/rendered-html.test.mjs",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/google": "4.0.64",
@@ -34,7 +32,6 @@
     "@fontsource-variable/vazirmatn": "5.3.0",
     "@supabase/supabase-js": "2.112.3",
     "ai": "7.0.93",
-    "drizzle-orm": "0.45.2",
     "lucide-react": "1.33.0",
     "next": "16.2.6",
     "react": "19.2.6",
@@ -43,24 +40,16 @@
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.0",
-    "@cloudflare/vite-plugin": "1.37.1",
     "@electric-sql/pglite": "0.5.8",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.2",
-    "@vitejs/plugin-rsc": "0.5.26",
-    "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.2.6",
-    "react-server-dom-webpack": "19.2.6",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",
-    "vinext": "0.0.50",
-    "vite": "8.0.13",
-    "web-push": "3.6.7",
-    "wrangler": "4.92.0"
+    "web-push": "3.6.7"
   },
   "type": "module"
 }

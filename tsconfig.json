@@ -32,9 +32,6 @@
   ],
   "exclude": [
     "node_modules",
-    "db",
-    "examples",
-    "supabase/functions",
-    "worker"
+    "supabase/functions"
   ]
 }
