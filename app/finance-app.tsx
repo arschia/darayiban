@@ -48,6 +48,7 @@ import { AndroidSmsStatus, isNativeAndroidApp, SmsBridge } from "../lib/android-
 import { base64UrlToUint8Array, VAPID_PUBLIC_KEY } from "../lib/push";
 import { NotificationView } from "./notification-view";
 import { AssistantView } from "./assistant-view";
+import { MobilletPanel } from "./mobillet-panel";
 import {
   Asset,
   AutomationToken,
@@ -452,7 +453,7 @@ function BudgetView({ budgets, targets, transactions, currency, openModal, onDel
   );
 }
 
-function AcademyView({ tokens, userId, refreshTokens }: { tokens: AutomationToken[]; userId: string; refreshTokens: () => Promise<void> }) {
+function AcademyView({ tokens, userId, refreshTokens, onSynced }: { tokens: AutomationToken[]; userId: string; refreshTokens: () => Promise<void>; onSynced: () => Promise<void> }) {
   const [rawToken, setRawToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -621,6 +622,7 @@ function AcademyView({ tokens, userId, refreshTokens }: { tokens: AutomationToke
         <article className="panel lesson-card"><span>۴</span><div><h2>Shortcut آماده را نصب کن</h2><p>روی دکمه زیر بزن تا فایل آماده در اپ Shortcuts آیفون باز شود. پس از نصب، توکن اختصاصی مرحله ۱ را برای اتصال امن وارد کن.</p><a className="primary-button small shortcut-download" href="https://www.icloud.com/shortcuts/53953cc7d23a4424a0bada368f55bd8d" target="_blank" rel="noopener noreferrer"><Download size={17} /> دریافت Shortcut آماده</a></div></article>
       </div>}
       <article className="panel automation-status"><div><Sparkles size={22} /><div><strong>endpoint فعال و تست شده</strong><p>{nativeAndroid ? "نسخه اندروید، صف آفلاین و اتصال امن از همین endpoint استفاده می‌کنند." : "پیامک آزمایشی بانک سامان با موفقیت به تراکنش برداشت تبدیل شد و داده آزمایشی هم پاک شد."}</p></div></div><span>نسخه ۴</span></article>
+      <MobilletPanel userId={userId} onSynced={onSynced} />
     </section>
   );
 }
@@ -1138,7 +1140,7 @@ export function FinanceApp({ session }: { session: Session }) {
           {activeView === "obligations" && <ObligationsView obligations={obligations} currency={currency} openModal={() => setModal("obligation")} />}
           {activeView === "assets" && <AssetsView assets={assets} targets={targets} currency={currency} openModal={() => setModal("asset")} />}
           {activeView === "budget" && <BudgetView budgets={budgets} targets={targets} transactions={transactions} currency={currency} openModal={() => setModal("budget")} onDelete={(budget) => void deleteBudget(budget)} />}
-          {activeView === "academy" && <AcademyView tokens={tokens} userId={userId} refreshTokens={refreshTokens} />}
+          {activeView === "academy" && <AcademyView tokens={tokens} userId={userId} refreshTokens={refreshTokens} onSynced={async () => { await loadData(true); }} />}
           {activeView === "notifications" && <NotificationView preferences={notificationPreferences} deliveries={notificationDeliveries} pushEnabled={pushEnabled} permission={pushPermission} saving={saving} onEnable={enablePushNotifications} onDisable={disablePushNotifications} onSave={saveNotificationPreferences} />}
           {activeView === "install" && <InstallView />}
           {activeView === "trash" && <TrashView transactions={trashTransactions} currency={currency} onRestore={(transaction) => void restoreTransaction(transaction)} onDelete={(transaction) => void permanentlyDeleteTransaction(transaction)} />}
