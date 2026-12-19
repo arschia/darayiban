@@ -24,7 +24,7 @@ function GoogleIcon() {
   );
 }
 
-export function AuthScreen() {
+export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -34,7 +34,14 @@ export function AuthScreen() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [pendingEmail, setPendingEmail] = useState("");
   const [resending, setResending] = useState(false);
+  const [showMobilletTest, setShowMobilletTest] = useState(false);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
+
+  useEffect(() => {
+    const host = window.location.hostname;
+    const isTestHost = host === "localhost" || host === "127.0.0.1" || (host.endsWith(".vercel.app") && host !== "selfmali.vercel.app");
+    setShowMobilletTest(isTestHost);
+  }, []);
 
   useEffect(() => {
     if (!isNativeAndroidApp()) return;
@@ -223,6 +230,16 @@ export function AuthScreen() {
           </form>}
 
           <p className="auth-terms">با ساخت حساب، نگهداری امن و شخصی اطلاعات مالی خودت را می‌پذیری.</p>
+          {showMobilletTest && onTestMobillet && (
+            <button
+              className="secondary-button"
+              onClick={onTestMobillet}
+              style={{ width: "100%", marginTop: "0.85rem", justifyContent: "center" }}
+              type="button"
+            >
+              ورود آزمایشی (فقط تست موبایلت سامان)
+            </button>
+          )}
         </div>
       </section>
     </main>

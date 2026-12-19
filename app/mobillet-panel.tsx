@@ -19,12 +19,22 @@ type Deposit = {
   balance?: number;
 };
 
+type SyncedTransaction = {
+  external_ref: string;
+  type: "deposit" | "withdrawal";
+  amount: number;
+  description: string | null;
+  transaction_time: string;
+};
+
 export function MobilletPanel({
   userId,
   onSynced,
+  testMode = false,
 }: {
-  userId: string;
+  userId?: string;
   onSynced: () => Promise<void>;
+  testMode?: boolean;
 }) {
   const [status, setStatus] = useState<MobilletStatus | null>(null);
   const [username, setUsername] = useState("");
@@ -32,6 +42,7 @@ export function MobilletPanel({
   const [otpCode, setOtpCode] = useState("");
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [selectedDeposit, setSelectedDeposit] = useState("");
+  const [previewRows, setPreviewRows] = useState<SyncedTransaction[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -131,9 +142,18 @@ export function MobilletPanel({
         page: 0,
         size: 50,
       });
-      const rows: Array<Record<string, unknown>> = Array.isArray(data.transactions) ? data.transactions : [];
+      const rows = (Array.isArray(data.transactions) ? data.transactions : []) as SyncedTransaction[];
       if (!rows.length) {
+        setPreviewRows([]);
         setMessage({ type: "success", text: "تراکنش جدیدی برای این حساب برگردانده نشد." });
+        return;
+      }
+      if (testMode || !userId) {
+        setPreviewRows(rows);
+        setMessage({
+          type: "success",
+          text: `${rows.length.toLocaleString("fa-IR")} تراکنش خوانده شد (حالت تست: فقط نمایش، بدون ذخیره در دیتابیس).`,
+        });
         return;
       }
       const { error } = await supabase
@@ -162,6 +182,7 @@ export function MobilletPanel({
       await callApi({ action: "logout" });
       setDeposits([]);
       setSelectedDeposit("");
+      setPreviewRows([]);
       await loadStatus();
       setMessage({ type: "success", text: "نشست موبایلت پاک شد." });
     } catch (error) {
@@ -263,6 +284,30 @@ export function MobilletPanel({
               {busy ? "در حال اتصال..." : "ورود فقط‌خواندنی به موبایلت"}
             </button>
           </form>
+        )}
+
+        {previewRows.length > 0 && (
+          <div style={{ display: "grid", gap: "0.5rem", marginTop: "1rem" }}>
+            {previewRows.slice(0, 20).map((row) => (
+              <div
+                key={row.external_ref}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "0.75rem",
+                  padding: "0.6rem 0.8rem",
+                  borderRadius: "10px",
+                  background: "rgba(148,163,184,0.12)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                <span>{row.description || "بدون توضیح"}</span>
+                <strong style={{ color: row.type === "deposit" ? "#059669" : "#dc2626", whiteSpace: "nowrap" }}>
+                  {row.type === "deposit" ? "+" : "-"}{Math.round(row.amount / 10).toLocaleString("fa-IR")} تومان
+                </strong>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </article>

@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./auth-screen";
 import { FinanceApp } from "./finance-app";
+import { MobilletPanel } from "./mobillet-panel";
 import { supabase } from "../lib/supabase";
 
 function SplashScreen() {
@@ -19,6 +20,7 @@ function SplashScreen() {
 export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mobilletTest, setMobilletTest] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +57,16 @@ export default function Home() {
   }, []);
 
   if (loading) return <SplashScreen />;
-  if (!session) return <AuthScreen />;
+  if (mobilletTest && !session) {
+    return (
+      <main className="data-view academy-view" dir="rtl" style={{ maxWidth: "680px", margin: "2rem auto", padding: "1rem" }}>
+        <button className="secondary-button small" onClick={() => setMobilletTest(false)} style={{ marginBottom: "1rem" }} type="button">
+          بازگشت به صفحه ورود
+        </button>
+        <MobilletPanel testMode onSynced={async () => {}} />
+      </main>
+    );
+  }
+  if (!session) return <AuthScreen onTestMobillet={() => setMobilletTest(true)} />;
   return <FinanceApp key={session.user.id} session={session} />;
 }
