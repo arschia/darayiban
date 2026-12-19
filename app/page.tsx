@@ -26,7 +26,7 @@ export default function Home() {
     let active = true;
     const timeout = window.setTimeout(() => {
       if (active) setLoading(false);
-    }, 8000);
+    }, 1500);
 
     supabase.auth
       .getSession()
