@@ -3,6 +3,13 @@
 import { Check, Copy, Landmark, LogOut, RefreshCw, ShieldCheck, Terminal } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { bankSyncEndpoint, supabase } from "../lib/supabase";
+import {
+  applyLearnedMerchants,
+  buildLearnedMerchantMap,
+  extractMerchantKey,
+  isMerchantKeyTag,
+  type MerchantLearningCandidate,
+} from "../lib/mobillet-format";
 import { isNativeAndroidApp } from "../lib/android-sms";
 import { dateTime, money, persianMonthKey, tomanValue } from "./finance-types";
 
@@ -395,8 +402,51 @@ export function MobilletPanel({
         return;
       }
 
-      setProgressText(`در حال ثبت ${collected.length.toLocaleString("fa-IR")} تراکنش و موجودی زنده در دارایی‌بان...`);
-      const summary = await persistViaBankSyncEdge(userId, collected, balances);
+      setProgressText(`در حال تطبیق نام‌های یادگرفته‌شده و ثبت ${collected.length.toLocaleString("fa-IR")} تراکنش و موجودی زنده...`);
+      const { data: existingRows } = await supabase
+        .from("transactions")
+        .select("id,type,description,category,tags,from_card,to_card,updated_at,transaction_time,external_ref")
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .limit(500);
+      const learnedMap = buildLearnedMerchantMap(
+        (existingRows ?? []) as MerchantLearningCandidate[],
+      );
+      const { rows: enrichedRows, matchedCount } = applyLearnedMerchants(collected, learnedMap);
+      setPreviewRows(enrichedRows);
+
+      const summary = await persistViaBankSyncEdge(userId, enrichedRows, balances);
+
+      // Backfill hidden terminal/card merchant keys on previously cleaned rows that predate learning.
+      const existingByRef = new Map(
+        (existingRows ?? [])
+          .filter((r) => typeof r.external_ref === "string")
+          .map((r) => [r.external_ref as string, r]),
+      );
+      const needsKeyBackfill = enrichedRows.filter((row) => {
+        const key = extractMerchantKey(row);
+        const existing = existingByRef.get(row.external_ref);
+        if (!key || !existing) return false;
+        const existingTags = Array.isArray(existing.tags) ? (existing.tags as string[]) : [];
+        return !existingTags.some((tag) => isMerchantKeyTag(tag));
+      });
+      for (let i = 0; i < needsKeyBackfill.length; i += 15) {
+        const batch = needsKeyBackfill.slice(i, i + 15);
+        await Promise.all(
+          batch.map((row) => {
+            const existing = existingByRef.get(row.external_ref)!;
+            const key = extractMerchantKey(row)!;
+            const existingTags = Array.isArray(existing.tags) ? (existing.tags as string[]) : [];
+            const nextTags = Array.from(new Set([...existingTags, key])).slice(0, 8);
+            return supabase
+              .from("transactions")
+              .update({ tags: nextTags })
+              .eq("id", existing.id)
+              .eq("user_id", userId);
+          }),
+        );
+      }
+
       await onSynced();
       await loadSyncTelemetry();
 
@@ -404,6 +454,7 @@ export function MobilletPanel({
         `${summary.inserted.toLocaleString("fa-IR")} تراکنش جدید ثبت شد`,
         summary.linked > 0 ? `${summary.linked.toLocaleString("fa-IR")} مورد به پیامک متصل شد` : "",
         summary.skipped > 0 ? `${summary.skipped.toLocaleString("fa-IR")} تکراری رد شد` : "",
+        matchedCount > 0 ? `${matchedCount.toLocaleString("fa-IR")} مورد با نام یادگرفته‌شده تکمیل شد` : "",
         `${summary.balancesUpdated.toLocaleString("fa-IR")} موجودی زنده آپدیت شد`,
       ].filter(Boolean);
 

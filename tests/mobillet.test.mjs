@@ -255,8 +255,14 @@ test("normalizes Mobillet fixtures strictly using isWithdrawal, longDate, and ex
   assert.equal(normalizeDigits("۱۲۳۴٥٦"), "123456");
 });
 
-test("beautifies messy Saman Bank descriptions into concise Persian titles without leaking card or tracking numbers", async () => {
-  const { formatMobilletTransactionDetails, needsMobilletCleanup } = await import("../lib/mobillet-format.ts");
+test("beautifies messy Saman Bank descriptions and learns merchants by terminal ID and counterparty card", async () => {
+  const {
+    applyLearnedMerchants,
+    buildLearnedMerchantMap,
+    formatMobilletTransactionDetails,
+    needsMobilletCleanup,
+    visibleTransactionTags,
+  } = await import("../lib/mobillet-format.ts");
   const ownCard = ["6219", "0000", "0000", "4444"].join("");
   const otherCard = ["6063", "0000", "0000", "7712"].join("");
 
@@ -270,7 +276,9 @@ test("beautifies messy Saman Bank descriptions into concise Persian titles witho
   });
   assert.equal(telecom.description, "خدمات و ابزار مخابراتی (خرید اینترنتی)");
   assert.equal(telecom.category, "قبوض");
-  assert.deepEqual(telecom.tags, ["موبایلت", "آنلاین"]);
+  assert.equal(telecom.merchantKey, "m:term:98496154");
+  assert.deepEqual(visibleTransactionTags(telecom.tags), ["موبایلت", "آنلاین"]);
+  assert.ok(telecom.tags.includes("m:term:98496154"));
   assert.equal(needsMobilletCleanup(telecom.description), false);
 
   const billRaw =
@@ -278,20 +286,23 @@ test("beautifies messy Saman Bank descriptions into concise Persian titles witho
   const bill = formatMobilletTransactionDetails({ description: billRaw, type: "withdrawal", existingFromCard: "4444" });
   assert.equal(bill.description, "پرداخت قبض (آسان پرداخت)");
   assert.equal(bill.category, "قبوض");
-  assert.deepEqual(bill.tags, ["موبایلت", "قبض"]);
+  assert.equal(bill.merchantKey, "m:term:06187538");
+  assert.deepEqual(visibleTransactionTags(bill.tags), ["موبایلت", "قبض"]);
 
   const posSupermarketRaw =
     `خرید کالا و خدمات از پایانه فروش 12981606 پرداخت الکترونیک سامان1 از ک ${ownCard} ش م 867789639457 ش پ 652913 — سوپر مارکت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
   const posSuper = formatMobilletTransactionDetails({ description: posSupermarketRaw, type: "withdrawal", existingFromCard: "4444" });
   assert.equal(posSuper.description, "سوپر مارکت (کارت‌خوان)");
   assert.equal(posSuper.category, "خوراک");
-  assert.deepEqual(posSuper.tags, ["موبایلت", "کارت‌خوان"]);
+  assert.equal(posSuper.merchantKey, "m:term:12981606");
+  assert.deepEqual(visibleTransactionTags(posSuper.tags), ["موبایلت", "کارت‌خوان"]);
 
   const posGenericRaw =
     `خرید کالا و خدمات از پایانه فروش 09073398 به پرداخت ملت از ک ${ownCard} ش م 369068973512 ش پ 973512 — سایر برداشت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
   const posGeneric = formatMobilletTransactionDetails({ description: posGenericRaw, type: "withdrawal", existingFromCard: "4444" });
   assert.equal(posGeneric.description, "خرید با کارت‌خوان (به‌پرداخت ملت)");
   assert.equal(posGeneric.category, "خرید");
+  assert.equal(posGeneric.merchantKey, "m:term:09073398");
 
   const transferRaw =
     `انتقال از اینترنت 00019001 قرض الحسنه مهر از ک ${otherCard} ش م 635315803031 ش پ 803031 — دریافت از کارت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
@@ -302,9 +313,75 @@ test("beautifies messy Saman Bank descriptions into concise Persian titles witho
   });
   assert.equal(transfer.description, "واریز کارت‌به‌کارت از قرض‌الحسنه مهر (کارت 7712)");
   assert.equal(transfer.category, "انتقال وجه");
+  assert.equal(transfer.merchantKey, "m:card:7712");
   assert.equal(transfer.fromCard, "7712");
   assert.equal(transfer.toCard, "4444");
-  assert.deepEqual(transfer.tags, ["موبایلت", "کارت‌به‌کارت"]);
+  assert.deepEqual(visibleTransactionTags(transfer.tags), ["موبایلت", "کارت‌به‌کارت"]);
+
+  // Auto-learning ignores generic auto descriptions and learns user-named terminals & counterparty cards
+  const learnedMap = buildLearnedMerchantMap([
+    {
+      type: "withdrawal",
+      description: "خرید با کارت‌خوان (به‌پرداخت ملت)",
+      category: "خرید",
+      tags: ["موبایلت", "کارت‌خوان", "m:term:09073398"],
+    },
+    {
+      type: "withdrawal",
+      description: "کافه سر کوچه",
+      category: "خوراک",
+      tags: ["موبایلت", "کارت‌خوان", "قهوه", "m:term:09073398"],
+      updated_at: "2026-12-20T05:00:00.000Z",
+    },
+    {
+      type: "withdrawal",
+      description: "کافه سر کوچه",
+      category: "خوراک",
+      tags: ["موبایلت", "کارت‌خوان", "قهوه", "m:term:09073398"],
+      updated_at: "2026-12-20T05:05:00.000Z",
+    },
+    {
+      type: "deposit",
+      description: "واریز از علی",
+      category: "انتقال وجه",
+      from_card: "7712",
+      to_card: "4444",
+      tags: ["موبایلت", "m:card:7712"],
+      updated_at: "2026-12-20T05:10:00.000Z",
+    },
+  ]);
+
+  assert.equal(learnedMap.get("m:term:09073398")?.description, "کافه سر کوچه");
+  assert.equal(learnedMap.get("m:term:09073398")?.count, 2);
+  assert.equal(learnedMap.get("m:card:7712")?.description, "واریز از علی");
+
+  const { rows: applied, matchedCount } = applyLearnedMerchants(
+    [
+      {
+        type: "withdrawal",
+        description: posGeneric.description,
+        category: posGeneric.category,
+        tags: posGeneric.tags,
+        from_card: posGeneric.fromCard,
+        to_card: posGeneric.toCard,
+      },
+      {
+        type: "deposit",
+        description: transfer.description,
+        category: transfer.category,
+        tags: transfer.tags,
+        from_card: transfer.fromCard,
+        to_card: transfer.toCard,
+      },
+    ],
+    learnedMap,
+  );
+  assert.equal(matchedCount, 2);
+  assert.equal(applied[0].description, "کافه سر کوچه");
+  assert.equal(applied[0].category, "خوراک");
+  assert.ok(applied[0].tags.includes("قهوه"));
+  assert.ok(applied[0].tags.includes("m:term:09073398"));
+  assert.equal(applied[1].description, "واریز از علی");
 });
 
 test("sends x-bridge-key only to HTTPS custom gateways, blocks plaintext remote gateways, and redacts header", async () => {
