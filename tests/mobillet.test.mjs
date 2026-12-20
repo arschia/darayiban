@@ -302,3 +302,67 @@ test("sends x-bridge-key only to HTTPS custom gateways, blocks plaintext remote 
     else process.env.MOBILLET_BRIDGE_SECRET = prevSecret;
   }
 });
+
+test("fetchMobilletSyncViaGateway syncs balances and transactions in one HTTPS request and refuses direct bank host", async () => {
+  const { fetchMobilletSyncViaGateway } = await import("../lib/mobillet.ts");
+  const prevSecret = process.env.MOBILLET_BRIDGE_SECRET;
+  process.env.MOBILLET_BRIDGE_SECRET = "gateway-sync-secret-32-chars-long";
+  try {
+    const session = { ...createEmptySession(), accessToken: "tok" };
+
+    await assert.rejects(() =>
+      fetchMobilletSyncViaGateway(session, {
+        baseUrl: "https://mobillet.sb24.com/",
+        fetchImpl: async () => new Response("{}"),
+      }),
+    );
+
+    let calledUrl = "";
+    let calledHeaders = null;
+    const synced = await fetchMobilletSyncViaGateway(session, {
+      baseUrl: "https://gateway.example.invalid/",
+      fetchImpl: async (url, init) => {
+        calledUrl = String(url);
+        calledHeaders = init?.headers;
+        return new Response(
+          JSON.stringify({
+            status: { code: 0 },
+            deposits: [
+              { number: "100-200-1000001-1", title: "سپرده نمونه", balance: 9394810, card: { pan: "XXXXXXXXXXXX4444" } },
+            ],
+            byDeposit: [
+              {
+                depositNumber: "100-200-1000001-1",
+                elements: [
+                  {
+                    id: "gw_tx_1",
+                    title: "پرداخت قبض",
+                    amount: 500000,
+                    longDate: 1764925200000,
+                    isWithdrawal: true,
+                    description: "پرداخت قبض نمونه",
+                  },
+                ],
+              },
+            ],
+            pagesFetched: 1,
+            truncated: false,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+
+    assert.equal(calledUrl, "https://gateway.example.invalid/sync-range");
+    assert.equal(calledHeaders["x-bridge-key"], "gateway-sync-secret-32-chars-long");
+    assert.equal(calledHeaders.connection, "close");
+    assert.equal(synced.balances.length, 1);
+    assert.equal(synced.balances[0].balance_irr, 9394810);
+    assert.equal(synced.transactions.length, 1);
+    assert.equal(synced.transactions[0].external_ref, "mobillet:gw_tx_1");
+    assert.equal(synced.transactions[0].category, "قبوض");
+  } finally {
+    if (prevSecret === undefined) delete process.env.MOBILLET_BRIDGE_SECRET;
+    else process.env.MOBILLET_BRIDGE_SECRET = prevSecret;
+  }
+});

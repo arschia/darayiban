@@ -634,3 +634,164 @@ export async function fetchMobilletTransactionsRange(
 
   return { transactions: collected, pagesFetched, truncated, hasNext: lastHasNext };
 }
+
+export async function fetchMobilletSyncViaGateway(
+  session: MobilletSession,
+  options: {
+    depositNumber?: string;
+    fromDate?: number;
+    toDate?: number;
+    pageSize?: number;
+    maxPages?: number;
+    fetchImpl?: typeof fetch;
+    baseUrl?: string;
+  } = {},
+): Promise<{
+  deposits: MobilletDeposit[];
+  balances: MobilletBalanceRecord[];
+  transactions: NormalizedTransactionRow[];
+  pagesFetched: number;
+  truncated: boolean;
+}> {
+  const baseUrl = options.baseUrl ?? getMobilletBaseUrl();
+  const parsedBase = new URL(baseUrl);
+  const baseOrigin = parsedBase.origin;
+  const defaultOrigin = new URL(DEFAULT_MOBILLET_BASE_URL).origin;
+  const isLocalHost = parsedBase.hostname === "localhost" || parsedBase.hostname === "127.0.0.1";
+  if (parsedBase.protocol !== "https:" && !isLocalHost) {
+    throw new MobilletError("آدرس گیت‌وی موبایلت باید با HTTPS امن تنظیم شود.", 503, "INSECURE_GATEWAY");
+  }
+  if (baseOrigin === defaultOrigin) {
+    throw new MobilletError("sync-range only runs against a configured read-only gateway", 400);
+  }
+  if (!session.accessToken) {
+    throw new MobilletError("ابتدا به موبایلت وارد شوید.", 401);
+  }
+
+  const url = new URL("sync-range", baseUrl);
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "accept-language": "fa-IR",
+    "content-type": "application/json",
+    origin: "https://app.sb24.com",
+    referer: "https://app.sb24.com/",
+    appVersion: "5080200000",
+    platform: "PWA",
+    deviceUid: session.deviceUid,
+    authorization: `Bearer ${session.accessToken}`,
+    connection: "close",
+  };
+  const bridgeSecret = process.env.MOBILLET_BRIDGE_SECRET?.trim();
+  if (bridgeSecret) headers["x-bridge-key"] = bridgeSecret;
+  const cookies = session.cookies ?? {};
+  if (Object.keys(cookies).length) {
+    headers.cookie = Object.entries(cookies)
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
+  }
+
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const startedAt = Date.now();
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        depositNumber: options.depositNumber,
+        fromDate: options.fromDate,
+        toDate: options.toDate,
+        pageSize: Math.min(100, Math.max(1, options.pageSize ?? 50)),
+        maxPages: Math.min(20, Math.max(1, options.maxPages ?? 15)),
+      }),
+      signal: AbortSignal.timeout(50000),
+      redirect: "error",
+    });
+  } catch (err) {
+    const errObj = err as { name?: string; cause?: { code?: string } };
+    console.error("mobillet_fetch_error", {
+      route: "sync-range",
+      method: "POST",
+      ms: Date.now() - startedAt,
+      name: errObj?.name ?? "Error",
+      code: errObj?.cause?.code ?? null,
+    });
+    throw new MobilletError("اتصال به سرور موبایلت برقرار نشد.", 502);
+  }
+
+  const setCookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+  if (setCookies.length) {
+    session.cookies = { ...cookies };
+    for (const rawCookie of setCookies) {
+      const pair = rawCookie.split(";", 1)[0];
+      const at = pair.indexOf("=");
+      if (at > 0) {
+        const name = pair.slice(0, at);
+        const value = pair.slice(at + 1);
+        if (!value || /(?:^|;)\s*max-age=0(?:;|$)/i.test(rawCookie)) {
+          delete session.cookies[name];
+        } else {
+          session.cookies[name] = value;
+        }
+      }
+    }
+  }
+
+  let data: {
+    status?: { code?: number };
+    deposits?: MobilletDeposit[];
+    byDeposit?: Array<{ depositNumber?: string; elements?: MobilletTransactionElement[] }>;
+    pagesFetched?: number;
+    truncated?: boolean;
+  };
+  try {
+    data = (await res.json()) as typeof data;
+  } catch {
+    throw new MobilletError("پاسخ غیرمنتظره از سرور موبایلت دریافت شد.", 502);
+  }
+
+  const code = data?.status?.code;
+  if (typeof code !== "number") {
+    throw new MobilletError("پاسخ بانک فاقد کد وضعیت عددی است.", 502);
+  }
+  if (code === 1403) {
+    session.trustedDevice = false;
+    throw new MobilletError("نیاز به تایید پیامکی دستگاه (OTP) است.", 403, code);
+  }
+  if ([-401, -412].includes(code) || res.status === 401) {
+    delete session.accessToken;
+    throw new MobilletError("نشست موبایلت منقضی شده؛ دوباره وارد شوید.", 401, code);
+  }
+  if (!res.ok || code !== 0) {
+    throw new MobilletError(`درخواست توسط سرور بانک رد شد (کد ${code}).`, res.ok ? 422 : 502, code);
+  }
+
+  const deposits = Array.isArray(data.deposits) ? data.deposits : [];
+  const reportedAt = new Date().toISOString();
+  const balances = deposits
+    .map((deposit) => extractMobilletBalance(deposit, reportedAt))
+    .filter((item): item is MobilletBalanceRecord => item !== null);
+  const hintByDeposit = new Map(balances.map((b) => [b.deposit_number, b.account_hint]));
+
+  const collected: NormalizedTransactionRow[] = [];
+  const seen = new Set<string>();
+  for (const group of Array.isArray(data.byDeposit) ? data.byDeposit : []) {
+    const depNum = group.depositNumber;
+    const hint = depNum ? hintByDeposit.get(depNum) : undefined;
+    for (const el of Array.isArray(group.elements) ? group.elements : []) {
+      const normalized = normalizeMobilletTransaction(el, depNum, hint);
+      if (normalized && !seen.has(normalized.external_ref)) {
+        seen.add(normalized.external_ref);
+        collected.push(normalized);
+      }
+    }
+  }
+
+  return {
+    deposits,
+    balances,
+    transactions: collected,
+    pagesFetched: Number(data.pagesFetched ?? 0),
+    truncated: data.truncated === true,
+  };
+}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabase } from "../../../lib/supabase";
 import {
+  DEFAULT_MOBILLET_BASE_URL,
   MOBILLET_APP_VERSION,
   MOBILLET_COOKIE_NAME,
   MobilletDeposit,
@@ -12,7 +13,9 @@ import {
   decodeSessionCookie,
   encodeSessionCookie,
   extractMobilletBalance,
+  fetchMobilletSyncViaGateway,
   fetchMobilletTransactionsRange,
+  getMobilletBaseUrl,
   getSessionState,
   isMobilletWebEnabled,
   jalaliMonthToEpochRange,
@@ -334,6 +337,29 @@ export async function POST(request: NextRequest) {
         const nowSec = Math.floor(Date.now() / 1000);
         fromDate = nowSec - input.days * 86400;
         toDate = nowSec;
+      }
+
+      const usingGateway =
+        new URL(getMobilletBaseUrl()).origin !== new URL(DEFAULT_MOBILLET_BASE_URL).origin;
+      if (usingGateway) {
+        const synced = await fetchMobilletSyncViaGateway(session, {
+          depositNumber: input.depositNumber,
+          fromDate,
+          toDate,
+          pageSize: 100,
+          maxPages: 15,
+        });
+        const res = NextResponse.json({
+          ok: true,
+          deposits: synced.deposits,
+          balances: synced.balances,
+          count: synced.transactions.length,
+          pagesFetched: synced.pagesFetched,
+          truncated: synced.truncated,
+          transactions: synced.transactions,
+        });
+        setCookie(res, session);
+        return res;
       }
 
       const depositsResp = await mobilletRequest<{ deposits?: MobilletDeposit[] }>(session, "account/deposits");
