@@ -1,6 +1,7 @@
 "use client";
 
 import type { Session } from "@supabase/supabase-js";
+import Image from "next/image";
 import { App } from "@capacitor/app";
 import {
   ArrowDownLeft,
@@ -11,14 +12,17 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Coins,
   Copy,
   CreditCard,
   Download,
+  Ellipsis,
   HandCoins,
+  House,
   Landmark,
-  LayoutDashboard,
   LockKeyhole,
   LogOut,
   Menu,
@@ -37,12 +41,10 @@ import {
   Tag,
   Target,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   WalletCards,
   X,
 } from "lucide-react";
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, KeyboardEvent, PointerEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { smsEndpoint, supabase } from "../lib/supabase";
 import {
   extractMerchantKey,
@@ -87,8 +89,8 @@ import {
 
 type ModalKind = "transaction" | "obligation" | "asset" | "budget" | "bank-balance" | "password" | null;
 
-const navItems: Array<{ id: ViewId; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "dashboard", label: "خانه", icon: LayoutDashboard },
+const navItems: Array<{ id: ViewId; label: string; icon: typeof House }> = [
+  { id: "dashboard", label: "خانه", icon: House },
   { id: "assistant", label: "دستیار مالی", icon: Sparkles },
   { id: "transactions", label: "تراکنش‌ها", icon: ReceiptText },
   { id: "calendar", label: "تقویم مالی", icon: CalendarDays },
@@ -103,6 +105,8 @@ const navItems: Array<{ id: ViewId; label: string; icon: typeof LayoutDashboard 
 ];
 
 const transactionCategories = ["خوراک", "رفت‌وآمد", "خرید", "قبوض", "تفریح", "انتقال وجه", "حقوق", "سایر"];
+
+const persianMonthNames = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
 
 const normalizeTag = (value: string) => value.trim().replace(/^#/, "").replace(/\s+/g, " ");
 
@@ -131,23 +135,75 @@ function budgetTransactions(budget: Budget, transactions: Transaction[]) {
 }
 
 const assetColors: Record<Asset["asset_type"], string> = {
-  gold: "#f3b53f",
-  silver: "#93a0b4",
-  usd: "#159874",
-  eur: "#5368f3",
-  usdt: "#28a98b",
-  btc: "#f09536",
-  toman_cash: "#8a6be8",
+  gold: "#ffc976",
+  silver: "#9cb0d4",
+  usd: "#42d5fb",
+  eur: "#4555f6",
+  usdt: "#58f2bf",
+  btc: "#ff9b52",
+  toman_cash: "#9867ff",
 };
 
 function BrandMark() {
   return <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>;
 }
 
-function EmptyState({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action?: ReactNode }) {
+function InsightWaveSvg({ idPrefix }: { idPrefix: string }) {
+  return (
+    <svg className="insight-wave" viewBox="0 0 600 90" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${idPrefix}-beam`}>
+          <stop stopColor="#1520fc" stopOpacity="0" />
+          <stop offset="0.19" stopColor="#3564ff" />
+          <stop offset="0.27" stopColor="#d8edff" />
+          <stop offset="0.4" stopColor="#4a63ff" />
+          <stop offset="0.95" stopColor="#1c36fa" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`${idPrefix}-ribbon`} x2="0" y2="1">
+          <stop stopColor="#203bff" stopOpacity="0.6" />
+          <stop offset="1" stopColor="#2426fa" stopOpacity="0" />
+        </linearGradient>
+        <filter id={`${idPrefix}-glow`} x="-50%" width="200%" y="-100%" height="300%">
+          <feGaussianBlur stdDeviation="6" />
+        </filter>
+        <path id={`${idPrefix}-wave`} d="M0 50 Q80 7 183 52 T397 63 T600 35" />
+      </defs>
+      <path fill={`url(#${idPrefix}-ribbon)`} d="M0 70 Q85 -13 199 48 T405 51 T600 40 V90 H0Z" />
+      <path fill={`url(#${idPrefix}-ribbon)`} opacity="0.42" d="M0 54 Q88 66 218 37 T479 50 T600 33 V90 H0Z" />
+      <g stroke={`url(#${idPrefix}-beam)`} fill="none">
+        <use href={`#${idPrefix}-wave`} strokeWidth="10" filter={`url(#${idPrefix}-glow)`} />
+        <use href={`#${idPrefix}-wave`} strokeWidth="2.4" />
+        <path d="M0 41 C145 2 168 96 345 60 S506 29 600 39" opacity="0.58" />
+      </g>
+    </svg>
+  );
+}
+
+function MetricSparkline({ index }: { index: number }) {
+  const path = [
+    "M0 25 Q15 13 28 22 T57 17 T85 10 T120 4",
+    "M0 30 C20 29 19 13 38 21 S61 25 75 13 S98 1 120 5",
+    "M0 23 Q17 12 28 19 T51 18 T77 14 T98 10 T120 12",
+    "M0 27 Q17 16 28 23 T52 19 T77 13 T98 7 T120 5",
+  ][index] ?? "M0 25 L120 10";
+  return (
+    <svg aria-hidden="true" viewBox="0 0 120 45" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={`metric-spark-${index}`} x2="0" y2="1">
+          <stop stopColor="var(--c)" stopOpacity="0.36" />
+          <stop offset="1" stopColor="var(--c)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${path} V45 H0Z`} fill={`url(#metric-spark-${index})`} />
+      <path d={path} fill="none" stroke="var(--c)" strokeWidth="2.3" />
+    </svg>
+  );
+}
+
+function EmptyState({ icon, imageSrc, title, text, action }: { icon?: ReactNode; imageSrc?: string; title: string; text: string; action?: ReactNode }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
+      {imageSrc ? <Image className="empty-state-img" src={imageSrc} alt="" width={224} height={224} /> : icon ? <div className="empty-icon">{icon}</div> : null}
       <strong>{title}</strong>
       <p>{text}</p>
       {action}
@@ -175,8 +231,185 @@ function ViewHeader({ kicker, title, text, action }: { kicker: string; title: st
   );
 }
 
-function MiniTrend({ positive, text }: { positive: boolean; text: string }) {
-  return <span className={positive ? "mini-trend positive" : "mini-trend negative"}>{positive ? <TrendingUp size={14} /> : <TrendingDown size={14} />}{text}</span>;
+function shiftPersianMonth(year: number, month: number, delta: number) {
+  const totalMonths = year * 12 + (month - 1) + delta;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  return { year: nextYear, month: nextMonth, key: `${nextYear}-${String(nextMonth).padStart(2, "0")}`, label: persianMonthNames[nextMonth - 1] };
+}
+
+function CashflowChart({ transactions }: { transactions: Transaction[] }) {
+  const [range, setRange] = useState<3 | 6 | 12>(6);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [hoverSeries, setHoverSeries] = useState<0 | 1>(0);
+
+  const buckets = useMemo(() => {
+    const [curYear, curMonth] = persianMonthKey(new Date()).split("-").map(Number);
+    const byMonth = new Map<string, { income: number; expense: number }>();
+    for (const tx of transactions) {
+      const key = persianMonthKey(new Date(tx.transaction_time));
+      const entry = byMonth.get(key) ?? { income: 0, expense: 0 };
+      if (tx.type === "deposit") entry.income += numberValue(tx.amount);
+      else entry.expense += numberValue(tx.amount);
+      byMonth.set(key, entry);
+    }
+    return Array.from({ length: range }, (_, idx) => {
+      const m = shiftPersianMonth(curYear || 1405, curMonth || 9, -(range - 1 - idx));
+      const totals = byMonth.get(m.key) ?? { income: 0, expense: 0 };
+      return { key: m.key, label: m.label, income: totals.income, expense: totals.expense };
+    });
+  }, [transactions, range]);
+
+  const rawMax = Math.max(0, ...buckets.flatMap((b) => [b.income, b.expense]));
+  const unitDivisor = rawMax >= 1_000_000 ? 1_000_000 : rawMax >= 1_000 ? 1_000 : 1;
+  const unitSuffix = unitDivisor === 1_000_000 ? " میلیون" : unitDivisor === 1_000 ? " هزار" : "";
+  const scaledMax = rawMax / unitDivisor;
+  const scale = scaledMax <= 0 ? 10 : Math.ceil(scaledMax / 5) * 5;
+
+  const count = buckets.length;
+  const xPos = (i: number) => (count <= 1 ? 50 : 5 + (90 * i) / (count - 1));
+  const yPos = (val: number) => 100 - Math.min(100, ((val / unitDivisor) / scale) * 100);
+
+  const buildSmoothPath = (values: number[]) => {
+    if (!values.length) return "";
+    let d = `M0 ${yPos(values[0] * 0.84)} Q2 ${yPos(values[0])} 5 ${yPos(values[0])}`;
+    for (let i = 1; i < values.length; i++) {
+      const mid = (xPos(i) + xPos(i - 1)) / 2;
+      d += ` C${mid} ${yPos(values[i - 1])} ${mid} ${yPos(values[i])} ${xPos(i)} ${yPos(values[i])}`;
+    }
+    const last = values[values.length - 1];
+    d += ` Q98 ${yPos(last)} 100 ${yPos(last * 0.98)}`;
+    return d;
+  };
+
+  const incomeValues = buckets.map((b) => b.income);
+  const expenseValues = buckets.map((b) => b.expense);
+  const incomePath = buildSmoothPath(incomeValues);
+  const expensePath = buildSmoothPath(expenseValues);
+
+  const activeIdx = hoverIndex !== null ? Math.max(0, Math.min(count - 1, hoverIndex)) : Math.max(0, count - 1);
+  const activeBucket = buckets[activeIdx];
+  const activeX = xPos(activeIdx);
+  const activeIncomeY = yPos(activeBucket.income);
+  const activeExpenseY = yPos(activeBucket.expense);
+  const topY = Math.min(activeIncomeY, activeExpenseY);
+  const tipValue = hoverSeries === 0 ? activeBucket.income : activeBucket.expense;
+
+  function handlePointer(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const relX = ((event.clientX - rect.left) / rect.width) * 100;
+    const idx = Math.max(0, Math.min(count - 1, Math.round(((relX - 5) / 90) * (count - 1))));
+    const relY = ((event.clientY - rect.top) / rect.height) * 100;
+    const dInc = Math.abs(yPos(buckets[idx].income) - relY);
+    const dExp = Math.abs(yPos(buckets[idx].expense) - relY);
+    setHoverIndex(idx);
+    setHoverSeries(dExp < dInc ? 1 : 0);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      setHoverIndex((prev) => Math.max(0, Math.min(count - 1, (prev ?? count - 1) + step)));
+    }
+  }
+
+  return (
+    <article className="panel flow-panel">
+      <div className="panel-heading">
+        <h2>جریان درآمد و هزینه</h2>
+        <div className="flow-controls">
+          <div className="legend">
+            <span><i className="income-dot" /> درآمد</span>
+            <span><i className="expense-dot" /> هزینه</span>
+          </div>
+          <label className="range-select-wrap">
+            <select
+              aria-label="بازه نمودار"
+              value={range}
+              onChange={(event) => {
+                setRange(Number(event.target.value) as 3 | 6 | 12);
+                setHoverIndex(null);
+              }}
+            >
+              <option value={3}>۳ ماه اخیر</option>
+              <option value={6}>۶ ماه اخیر</option>
+              <option value={12}>۱۲ ماه اخیر</option>
+            </select>
+            <ChevronDown size={15} />
+          </label>
+        </div>
+      </div>
+
+      <div
+        className="cashflow-plot"
+        tabIndex={0}
+        role="group"
+        aria-label="نمودار جریان درآمد و هزینه؛ برای مرور از کلیدهای جهت‌نما استفاده کنید"
+        onPointerDown={handlePointer}
+        onPointerMove={handlePointer}
+        onKeyDown={handleKeyDown}
+      >
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="cashflow-area-income" x2="0" y2="1">
+              <stop stopColor="#5af1bd" stopOpacity="0.43" />
+              <stop offset="1" stopColor="#5af1bd" stopOpacity="0.02" />
+            </linearGradient>
+            <linearGradient id="cashflow-area-expense" x2="0" y2="1">
+              <stop stopColor="#ff8184" stopOpacity="0.4" />
+              <stop offset="1" stopColor="#ff8184" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          {[0, 1, 2, 3, 4, 5].map((tick) => (
+            <path
+              key={tick}
+              d={`M0 ${tick * 20}H100`}
+              stroke="#3c5172"
+              strokeWidth="0.8"
+              vectorEffect="non-scaling-stroke"
+              strokeDasharray={tick === 5 ? undefined : "4 4"}
+            />
+          ))}
+          <path fill="url(#cashflow-area-income)" d={`${incomePath} V100 H0Z`} />
+          <path d={incomePath} stroke="#5af1bd" strokeWidth="2.8" vectorEffect="non-scaling-stroke" fill="none" />
+          <path fill="url(#cashflow-area-expense)" d={`${expensePath} V100 H0Z`} />
+          <path d={expensePath} stroke="#ff8184" strokeWidth="2.8" vectorEffect="non-scaling-stroke" fill="none" />
+        </svg>
+
+        {[0, 1, 2, 3, 4, 5].map((tick) => {
+          const val = (scale * (5 - tick)) / 5;
+          return (
+            <span key={tick} className="chart-tick" style={{ top: `${tick * 20}%` }}>
+              {val.toLocaleString("fa-IR", { maximumFractionDigits: 1 })}{tick === 5 ? "" : unitSuffix}
+            </span>
+          );
+        })}
+
+        {buckets.map((bucket, idx) => (
+          (range < 12 || idx % 2 === 0 || idx === count - 1) ? (
+            <span key={bucket.key} className="chart-month-label" style={{ left: `${xPos(idx)}%` }}>
+              {bucket.label}
+            </span>
+          ) : null
+        ))}
+
+        <div className="chart-marker" style={{ left: `${activeX}%`, top: `${topY}%` }} />
+        <span className="chart-point" style={{ left: `${activeX}%`, top: `${activeIncomeY}%`, background: "var(--green)" }} />
+        <span className="chart-point" style={{ left: `${activeX}%`, top: `${activeExpenseY}%`, background: "var(--coral)" }} />
+        <div
+          className="chart-tip"
+          style={{
+            left: `${Math.max(14, Math.min(86, activeX))}%`,
+            top: `calc(${Math.max(14, topY)}% - 10px)`,
+          }}
+        >
+          {activeBucket.label} · {hoverSeries === 0 ? "درآمد" : "هزینه"}
+          <b>{money(tipValue)} تومان</b>
+        </div>
+      </div>
+    </article>
+  );
 }
 
 function DashboardView({
@@ -216,9 +449,20 @@ function DashboardView({
 }) {
   const now = new Date();
   const monthKey = persianMonthKey(now);
+  const [curYear, curMonth] = monthKey.split("-").map(Number);
+  const prevMonthKey = shiftPersianMonth(curYear || 1405, curMonth || 9, -1).key;
+
   const monthTransactions = transactions.filter((item) => persianMonthKey(new Date(item.transaction_time)) === monthKey);
+  const prevTransactions = transactions.filter((item) => persianMonthKey(new Date(item.transaction_time)) === prevMonthKey);
+
   const income = monthTransactions.filter((item) => item.type === "deposit").reduce((sum, item) => sum + numberValue(item.amount), 0);
   const expense = monthTransactions.filter((item) => item.type === "withdrawal").reduce((sum, item) => sum + numberValue(item.amount), 0);
+  const prevIncome = prevTransactions.filter((item) => item.type === "deposit").reduce((sum, item) => sum + numberValue(item.amount), 0);
+  const prevExpense = prevTransactions.filter((item) => item.type === "withdrawal").reduce((sum, item) => sum + numberValue(item.amount), 0);
+
+  const incomeDelta = prevIncome > 0 ? ((income / prevIncome) - 1) * 100 : null;
+  const expenseDelta = prevExpense > 0 ? ((expense / prevExpense) - 1) * 100 : null;
+
   const assetValue = assets.reduce((sum, item) => sum + numberValue(item.quantity) * numberValue(item.purchase_price), 0);
   const activeBudgets = budgets.filter((item) => new Date(item.period_start) <= now && new Date(`${item.period_end}T23:59:59`) >= now);
   const budgetTotal = activeBudgets.reduce((sum, item) => sum + numberValue(item.amount), 0);
@@ -234,61 +478,193 @@ function DashboardView({
     result[item.asset_type] = (result[item.asset_type] ?? 0) + numberValue(item.quantity) * numberValue(item.purchase_price);
     return result;
   }, {});
-  const allocation = Object.entries(assetGroups).map(([key, value]) => ({ key: key as Asset["asset_type"], value, percent: assetValue ? Math.round((value / assetValue) * 100) : 0 })).sort((a, b) => b.value - a.value);
-  const donutStops = allocation.reduce<{ offset: number; stops: string[] }>((result, item) => {
-    const nextOffset = result.offset + item.percent;
-    return { offset: nextOffset, stops: [...result.stops, `${assetColors[item.key]} ${result.offset}% ${nextOffset}%`] };
-  }, { offset: 0, stops: [] }).stops;
+  const allocation = Object.entries(assetGroups)
+    .map(([key, value]) => ({
+      key: key as Asset["asset_type"],
+      value,
+      percent: assetValue ? (value / assetValue) * 100 : 0,
+    }))
+    .sort((a, b) => b.value - a.value);
 
-  const months = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
-    const list = transactions.filter((item) => {
-      const itemDate = new Date(item.transaction_time);
-      return itemDate.getFullYear() === date.getFullYear() && itemDate.getMonth() === date.getMonth();
-    });
-    return {
-      label: new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "short" }).format(date),
-      income: list.filter((item) => item.type === "deposit").reduce((sum, item) => sum + numberValue(item.amount), 0),
-      expense: list.filter((item) => item.type === "withdrawal").reduce((sum, item) => sum + numberValue(item.amount), 0),
-    };
-  });
-  const chartMax = Math.max(1, ...months.flatMap((item) => [item.income, item.expense]));
+  const insightText = expenseDelta !== null
+    ? Math.abs(expenseDelta) < 0.1
+      ? "هزینه این ماهت با ماه قبل برابر است."
+      : `این ماه ${Math.abs(expenseDelta).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}٪ ${expenseDelta < 0 ? "کمتر" : "بیشتر"} از ماه قبل هزینه کردی.`
+    : openDebts > 0
+      ? `${money(openDebts)} ${currency} بدهی باز داری و ${transactions.length.toLocaleString("fa-IR")} تراکنش ثبت شده است.`
+      : transactions.length > 0
+        ? `سلام ${name}، تا الان ${transactions.length.toLocaleString("fa-IR")} تراکنش ثبت شده (هزینه این ماه: ${money(expense)} ${currency}).`
+        : `سلام ${name}، با ثبت تراکنش یا اتصال به موبایلت سامان تصویر مالی‌ات اینجا دیده می‌شود.`;
+
+  const donutSegments = allocation.reduce<{ angle: number; items: Array<{ key: Asset["asset_type"]; pct: number; startAngle: number }> }>((acc, item) => {
+    acc.items.push({ key: item.key, pct: item.percent, startAngle: acc.angle });
+    acc.angle += item.percent * 3.6;
+    return acc;
+  }, { angle: 0, items: [] }).items;
 
   return (
     <div className="dashboard-view">
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">{new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now)}</p>
-          <h1>سلام {name}، اوضاع مالی چطوره؟</h1>
-          <p className="muted">همه حساب‌ها و دارایی‌هایت یک‌جا و مرتب‌اند.</p>
+      <section className="dashboard-heading">
+        <div className="dashboard-heading-title">
+          <h1>نمای کلی</h1>
+          <time>{new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", year: "numeric" }).format(now)}</time>
         </div>
         <div className="dashboard-actions">
-          <button className="primary-button dashboard-add-button" onClick={() => openModal("transaction")} type="button" aria-label="ثبت تراکنش"><Plus size={20} /><span>ثبت تراکنش</span></button>
-          <button className="dashboard-refresh-button" disabled={refreshing} onClick={onRefresh} type="button" aria-label="تازه‌سازی اطلاعات"><RefreshCw className={refreshing ? "spin" : ""} size={19} /><span>{refreshing ? "در حال تازه‌سازی" : "تازه‌سازی"}</span></button>
+          <button className="dashboard-refresh-button" disabled={refreshing} onClick={onRefresh} type="button" aria-label="تازه‌سازی اطلاعات">
+            <RefreshCw className={refreshing ? "spin" : ""} size={18} />
+            <span>{refreshing ? "در حال تازه‌سازی" : "تازه‌سازی"}</span>
+          </button>
+          <button className="primary-button" onClick={() => openModal("transaction")} type="button" aria-label="ثبت تراکنش">
+            <Plus size={19} />
+            <span>ثبت تراکنش</span>
+          </button>
         </div>
       </section>
 
-      {showPasswordNudge && <section className="password-nudge panel"><div className="password-nudge-icon"><LockKeyhole size={20} /></div><div><strong>ورود بعدی با ایمیل و رمز</strong><p>برای همین حساب گوگل یک رمز بساز تا دفعه بعد بدون رفتن به صفحه گوگل وارد شوی.</p></div><button onClick={openPassword} type="button">ساخت رمز ورود</button></section>}
+      {showPasswordNudge && (
+        <section className="password-nudge panel">
+          <div className="password-nudge-icon"><LockKeyhole size={20} /></div>
+          <div>
+            <strong>ورود بعدی با ایمیل و رمز</strong>
+            <p>برای همین حساب گوگل یک رمز بساز تا دفعه بعد بدون رفتن به صفحه گوگل وارد شوی.</p>
+          </div>
+          <button className="secondary-button small" onClick={openPassword} type="button">ساخت رمز ورود</button>
+        </section>
+      )}
+
+      <button className="panel insight-banner" onClick={() => openView("assistant")} type="button">
+        <Sparkles className="insight-spark" size={26} />
+        <strong>جمع‌بندی امروز</strong>
+        <span className="insight-summary-text">{insightText}</span>
+        <InsightWaveSvg idPrefix="home-insight" />
+      </button>
 
       <section className="summary-grid" aria-label="خلاصه مالی">
-        <article className="summary-card balance-card"><div className="summary-top"><span className="icon-tile blue"><WalletCards size={22} /></span><MiniTrend positive={assetValue >= 0} text={assets.length ? `${assets.length.toLocaleString("fa-IR")} دارایی` : "شروع کن"} /></div><span className="summary-label">ارزش ثبت‌شده دارایی</span><strong>{money(assetValue)}</strong><small>{currency}</small></article>
-        <article className="summary-card"><div className="summary-top"><span className="icon-tile green"><ArrowDownLeft size={22} /></span><MiniTrend positive text={`${monthTransactions.filter((item) => item.type === "deposit").length.toLocaleString("fa-IR")} واریز`} /></div><span className="summary-label">درآمد این ماه</span><strong>{money(income)}</strong><small>{currency}</small></article>
-        <article className="summary-card"><div className="summary-top"><span className="icon-tile coral"><ArrowUpRight size={22} /></span><MiniTrend positive={false} text={`${monthTransactions.filter((item) => item.type === "withdrawal").length.toLocaleString("fa-IR")} برداشت`} /></div><span className="summary-label">هزینه این ماه</span><strong>{money(expense)}</strong><small>{currency}</small></article>
-        <article className="summary-card budget-card"><div className="summary-top"><span className="icon-tile violet"><Target size={22} /></span><span className="pill">{budgetTotal ? `${budgetUsed.toLocaleString("fa-IR")}٪ مصرف` : "بودجه‌ای نیست"}</span></div><span className="summary-label">بودجه باقی‌مانده</span><strong>{money(budgetRemaining)}</strong><div className="progress"><span style={{ width: `${budgetUsed}%` }} /></div><small>{budgetTotal ? `از ${money(budgetTotal)} ${currency}` : "اولین بودجه را ثبت کن"}</small></article>
+        <button className="panel metric-card metric-assets" style={{ ["--c" as string]: "var(--primary)" }} onClick={() => openView("assets")} type="button">
+          <span className="metric-title">
+            <span className="metric-badge"><WalletCards size={20} /></span>
+            ارزش ثبت‌شده دارایی
+          </span>
+          <span className={`metric-total ${Math.abs(assetValue) >= 1_000_000_000 ? "compact" : ""}`}>
+            <bdi dir="ltr">{money(assetValue)}</bdi>
+            <small>{currency}</small>
+          </span>
+          <span className="metric-lower">
+            <span>
+              <b className="pos">{assets.length.toLocaleString("fa-IR")} دارایی</b>
+              سبد ثبت‌شده
+            </span>
+            <MetricSparkline index={0} />
+          </span>
+        </button>
+
+        <button className="panel metric-card metric-income" style={{ ["--c" as string]: "var(--green)" }} onClick={() => openView("transactions")} type="button">
+          <span className="metric-title">
+            <span className="metric-badge"><ArrowDownLeft size={20} /></span>
+            درآمد این ماه
+          </span>
+          <span className={`metric-total ${Math.abs(income) >= 1_000_000_000 ? "compact" : ""}`}>
+            <bdi dir="ltr">{money(income)}</bdi>
+            <small>{currency}</small>
+          </span>
+          <span className="metric-lower">
+            <span>
+              {incomeDelta !== null ? (
+                <>
+                  <b className={incomeDelta < 0 ? "neg" : "pos"}>
+                    <bdi dir="ltr">{incomeDelta < 0 ? "▼ −" : "▲ +"}{Math.abs(incomeDelta).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}٪</bdi>
+                  </b>
+                  نسبت به ماه قبل
+                </>
+              ) : (
+                <>
+                  <b className="pos">{monthTransactions.filter((item) => item.type === "deposit").length.toLocaleString("fa-IR")} واریز</b>
+                  در ماه جاری
+                </>
+              )}
+            </span>
+            <MetricSparkline index={1} />
+          </span>
+        </button>
+
+        <button className="panel metric-card" style={{ ["--c" as string]: "var(--coral)" }} onClick={() => openView("transactions")} type="button">
+          <span className="metric-title">
+            <span className="metric-badge"><ArrowUpRight size={20} /></span>
+            هزینه این ماه
+          </span>
+          <span className={`metric-total ${Math.abs(expense) >= 1_000_000_000 ? "compact" : ""}`}>
+            <bdi dir="ltr">{money(expense)}</bdi>
+            <small>{currency}</small>
+          </span>
+          <span className="metric-lower">
+            <span>
+              {expenseDelta !== null ? (
+                <>
+                  <b className={expenseDelta > 0 ? "neg" : "pos"}>
+                    <bdi dir="ltr">{expenseDelta < 0 ? "▼ −" : "▲ +"}{Math.abs(expenseDelta).toLocaleString("fa-IR", { maximumFractionDigits: 1 })}٪</bdi>
+                  </b>
+                  نسبت به ماه قبل
+                </>
+              ) : (
+                <>
+                  <b className="neg">{monthTransactions.filter((item) => item.type === "withdrawal").length.toLocaleString("fa-IR")} برداشت</b>
+                  در ماه جاری
+                </>
+              )}
+            </span>
+            <MetricSparkline index={2} />
+          </span>
+        </button>
+
+        <button className="panel metric-card" style={{ ["--c" as string]: "var(--violet)" }} onClick={() => openView("budget")} type="button">
+          <span className="metric-title">
+            <span className="metric-badge"><Target size={20} /></span>
+            بودجه باقی‌مانده
+          </span>
+          <span className={`metric-total ${Math.abs(budgetRemaining) >= 1_000_000_000 ? "compact" : ""}`}>
+            <bdi dir="ltr">{money(budgetRemaining)}</bdi>
+            <small>{currency}</small>
+          </span>
+          <span className="metric-lower">
+            <span>
+              <b className={budgetUsed >= 90 ? "neg" : "pos"}>
+                {budgetTotal ? `${budgetUsed.toLocaleString("fa-IR")}٪ مصرف` : "بدون سقف"}
+              </b>
+              {budgetTotal ? `از ${money(budgetTotal)}` : "تعریف بودجه"}
+            </span>
+            <MetricSparkline index={3} />
+          </span>
+        </button>
       </section>
 
       {bankBalances.length ? (
         <section className="bank-balances-section" aria-label="موجودی حساب‌های بانکی">
-          <div className="bank-balances-heading"><div><Landmark size={20} /><div><h2>موجودی حساب‌های بانکی</h2><p>آخرین مانده پیامک یا مبلغی که خودت ثبت کرده‌ای</p></div></div><span>{bankBalances.length.toLocaleString("fa-IR")} حساب</span></div>
+          <div className="bank-balances-heading">
+            <div>
+              <Landmark size={20} />
+              <div>
+                <h2>موجودی زنده حساب‌های بانکی</h2>
+                <p>آخرین مانده دریافت‌شده از موبایلت، پیامک یا ثبت دستی</p>
+              </div>
+            </div>
+            <span>{bankBalances.length.toLocaleString("fa-IR")} حساب</span>
+          </div>
           <div className="bank-balances-grid">
             {bankBalances.map((item) => (
               <article className="bank-balance-card panel" key={item.id}>
-                <div className="bank-balance-top"><span><Landmark size={21} /></span><time>{dateTime(item.reported_at)}</time></div>
+                <div className="bank-balance-top">
+                  <span><Landmark size={20} /></span>
+                  <time>{dateTime(item.reported_at)}</time>
+                </div>
                 <p>موجودی بانک {item.bank_name}</p>
-                <strong>{money(tomanValue(item.balance, item.currency))} <small>{currency}</small></strong>
+                <strong>
+                  <bdi dir="ltr">{money(tomanValue(item.balance, item.currency))}</bdi> <small>{currency}</small>
+                </strong>
                 <div className="bank-balance-footer">
                   {item.account_hint ? <em>حساب {item.account_hint}</em> : <em>حساب بانکی</em>}
-                  <button type="button" onClick={() => editBankBalance(item)} aria-label={`ویرایش موجودی بانک ${item.bank_name}`}><Pencil size={14} /> ویرایش موجودی</button>
+                  <button type="button" onClick={() => editBankBalance(item)} aria-label={`ویرایش موجودی بانک ${item.bank_name}`}>
+                    <Pencil size={13} /> ویرایش موجودی
+                  </button>
                 </div>
               </article>
             ))}
@@ -296,25 +672,84 @@ function DashboardView({
         </section>
       ) : null}
 
-      <section className="content-grid">
-        <article className="panel cashflow-panel">
-          <div className="panel-heading"><div><h2>جریان درآمد و هزینه</h2><p>شش ماه گذشته</p></div><div className="legend"><span><i className="income-dot" /> درآمد</span><span><i className="expense-dot" /> هزینه</span></div></div>
-          <div className="bar-chart" aria-label="نمودار جریان درآمد و هزینه">
-            {months.map((month) => <div className="bar-month" key={`${month.label}-${month.income}-${month.expense}`}><div className="bar-pair"><i className="income-bar" style={{ height: `${Math.max(4, (month.income / chartMax) * 100)}%` }} title={`درآمد ${money(month.income)}`} /><i className="expense-bar" style={{ height: `${Math.max(4, (month.expense / chartMax) * 100)}%` }} title={`هزینه ${money(month.expense)}`} /></div><span>{month.label}</span></div>)}
-          </div>
-        </article>
+      <section className="charts-grid">
+        <CashflowChart transactions={transactions} />
 
         <article className="panel allocation-panel">
-          <div className="panel-heading"><div><h2>ترکیب دارایی</h2><p>بر پایه ارزش ثبت‌شده</p></div><button className="icon-button" onClick={() => openView("assets")} aria-label="دیدن جزئیات"><ArrowLeft size={18} /></button></div>
-          {allocation.length ? <div className="allocation-body"><div className="donut dynamic-donut" style={{ background: `conic-gradient(${donutStops.join(",")})` }}><div><strong>{money(assetValue)}</strong><small>{currency}</small></div></div><div className="allocation-list">{allocation.slice(0, 6).map((item) => <div className="allocation-item" key={item.key}><div><i style={{ background: assetColors[item.key] }} /><span>{assetNames[item.key]}</span></div><strong>{item.percent.toLocaleString("fa-IR")}٪</strong></div>)}</div></div> : <EmptyState icon={<Coins size={24} />} title="هنوز دارایی ثبت نشده" text="طلا، ارز یا رمزارزهایت را اضافه کن." action={<button className="text-button" onClick={() => openModal("asset")} type="button">افزودن دارایی <ChevronLeft size={17} /></button>} />}
+          <div className="panel-heading">
+            <h2>ترکیب دارایی</h2>
+            <button className="text-button" onClick={() => openView("assets")} type="button" aria-label="جزئیات دارایی‌ها">
+              جزئیات <ArrowLeft size={16} />
+            </button>
+          </div>
+          {allocation.length ? (
+            <div className="allocation-body">
+              <button className="donut-button" onClick={() => openView("assets")} type="button" aria-label="مشاهده دارایی‌ها">
+                <svg viewBox="0 0 120 120">
+                  {donutSegments.map((seg) => (
+                    <circle
+                      key={seg.key}
+                      pathLength={100}
+                      cx={60}
+                      cy={60}
+                      r={50}
+                      fill="none"
+                      stroke={assetColors[seg.key]}
+                      strokeWidth={19}
+                      strokeDasharray={`${Math.max(0, seg.pct - 0.5)} 100`}
+                      transform={`rotate(${seg.startAngle - 89.4} 60 60)`}
+                    />
+                  ))}
+                </svg>
+                <b>
+                  {assetValue >= 1_000_000
+                    ? (assetValue / 1_000_000).toLocaleString("fa-IR", { maximumFractionDigits: 1 })
+                    : money(assetValue)}
+                  <small>{assetValue >= 1_000_000 ? "میلیون تومان" : currency}</small>
+                </b>
+              </button>
+              <div className="allocation-list">
+                {allocation.slice(0, 6).map((item) => (
+                  <button className="allocation-item" key={item.key} onClick={() => openView("assets")} type="button">
+                    <i style={{ background: assetColors[item.key] }} />
+                    <span>{assetNames[item.key]}</span>
+                    <strong>{Math.round(item.percent).toLocaleString("fa-IR")}٪</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <EmptyState
+              icon={<Coins size={24} />}
+              title="هنوز دارایی ثبت نشده"
+              text="طلا، ارز یا رمزارزهایت را اضافه کن."
+              action={<button className="text-button" onClick={() => openModal("asset")} type="button">افزودن دارایی <ChevronLeft size={17} /></button>}
+            />
+          )}
         </article>
+      </section>
 
-        <article className="panel transactions-panel">
-          <div className="panel-heading"><div><h2>تراکنش‌های اخیر</h2><p>آخرین فعالیت‌های ثبت‌شده</p></div><button className="text-button" onClick={() => openView("transactions")} type="button">مشاهده همه <ChevronLeft size={17} /></button></div>
-          {transactions.length ? <div className="transactions-list">{transactions.slice(0, 5).map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={editTransaction} onTrash={trashTransaction} />)}</div> : <EmptyState icon={<ReceiptText size={24} />} title="هنوز تراکنشی نداری" text="دستی ثبت کن یا اتومیشن آیفون را وصل کن." action={<button className="text-button" onClick={() => openModal("transaction")} type="button">ثبت اولین تراکنش <ChevronLeft size={17} /></button>} />}
-        </article>
-
-        <article className="panel smart-panel"><div className="smart-icon"><Sparkles size={22} /></div><div><span className="smart-label">جمع‌بندی امروز</span><h2>{openDebts ? `${money(openDebts)} ${currency} بدهی باز داری` : "هیچ بدهی سررسیدنشده‌ای ثبت نشده"}</h2><p>{transactions.length ? `تا این لحظه ${transactions.length.toLocaleString("fa-IR")} تراکنش در حساب تو ثبت شده است.` : "با ثبت چند تراکنش، بینش‌های دقیق‌تری اینجا می‌بینی."}</p></div><button className="secondary-button" onClick={() => openView("obligations")} type="button">دیدن بدهی‌ها</button></article>
+      <section className="panel recent-panel">
+        <div className="panel-heading">
+          <h2>تراکنش‌های اخیر</h2>
+          <button className="text-button" onClick={() => openView("transactions")} type="button">
+            مشاهده همه <ChevronLeft size={17} />
+          </button>
+        </div>
+        {transactions.length ? (
+          <div className="transactions-list">
+            {transactions.slice(0, 5).map((item) => (
+              <TransactionRow key={item.id} item={item} currency={currency} onEdit={editTransaction} onTrash={trashTransaction} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<ReceiptText size={24} />}
+            title="هنوز تراکنشی نداری"
+            text="دستی ثبت کن یا موبایلت سامان را وصل کن."
+            action={<button className="text-button" onClick={() => openModal("transaction")} type="button">ثبت اولین تراکنش <ChevronLeft size={17} /></button>}
+          />
+        )}
       </section>
     </div>
   );
@@ -340,23 +775,97 @@ function TransactionRow({
   return (
     <div className="transaction-row">
       <div className={`transaction-icon ${income ? "income" : "expense"}`}>{income ? <ArrowDownLeft size={19} /> : <CreditCard size={19} />}</div>
-      <div className="transaction-copy"><strong>{item.description || (income ? "واریز" : "برداشت")}</strong><span>{[item.bank_name, item.category, item.from_card || item.to_card].filter(Boolean).join(" • ") || "ثبت دستی"}</span>{displayTags.length ? <div className="transaction-tags">{displayTags.map((tag) => <em key={tag}>#{tag}</em>)}</div> : null}</div>
+      <div className="transaction-copy">
+        <strong>{item.description || (income ? "واریز" : "برداشت")}</strong>
+        <span>{[item.bank_name, item.category, item.from_card || item.to_card].filter(Boolean).join(" • ") || "ثبت دستی"}</span>
+        {displayTags.length ? <div className="transaction-tags">{displayTags.map((tag) => <em key={tag}>#{tag}</em>)}</div> : null}
+      </div>
       <time>{dateTime(item.transaction_time)}</time>
-      <div className={`transaction-amount ${income ? "income" : "expense"}`}><strong>{income ? "+" : "−"}{money(item.amount)}</strong><span>{currency}</span></div>
-      {(onEdit || onTrash || onRestore || onDelete) && <div className="transaction-actions">{onEdit && <button type="button" onClick={() => onEdit(item)} aria-label="ویرایش تراکنش" title="ویرایش"><Pencil size={16} /></button>}{onTrash && <button className="danger" type="button" onClick={() => onTrash(item)} aria-label="انتقال به سطل زباله" title="انتقال به سطل زباله"><Trash2 size={16} /></button>}{onRestore && <button className="restore" type="button" onClick={() => onRestore(item)} aria-label="بازیابی تراکنش" title="بازیابی"><RotateCcw size={16} /></button>}{onDelete && <button className="danger" type="button" onClick={() => onDelete(item)} aria-label="حذف دائمی تراکنش" title="حذف دائمی"><Trash2 size={16} /></button>}</div>}
+      <div className={`transaction-amount ${income ? "income" : "expense"}`}>
+        <strong><bdi dir="ltr">{income ? "+" : "−"}{money(item.amount)}</bdi></strong>
+        <span>{currency}</span>
+      </div>
+      {(onEdit || onTrash || onRestore || onDelete) && (
+        <div className="transaction-actions">
+          {onEdit && <button type="button" onClick={() => onEdit(item)} aria-label="ویرایش تراکنش" title="ویرایش"><Pencil size={15} /></button>}
+          {onTrash && <button className="danger" type="button" onClick={() => onTrash(item)} aria-label="انتقال به سطل زباله" title="انتقال به سطل زباله"><Trash2 size={15} /></button>}
+          {onRestore && <button className="restore" type="button" onClick={() => onRestore(item)} aria-label="بازیابی تراکنش" title="بازیابی"><RotateCcw size={15} /></button>}
+          {onDelete && <button className="danger" type="button" onClick={() => onDelete(item)} aria-label="حذف دائمی تراکنش" title="حذف دائمی"><Trash2 size={15} /></button>}
+        </div>
+      )}
     </div>
   );
 }
 
 function TransactionsView({ transactions, currency, search, setSearch, openModal, onEdit, onTrash, trashCount, openTrash, onCleanupBankDescriptions, cleaningUp }: { transactions: Transaction[]; currency: string; search: string; setSearch: (value: string) => void; openModal: () => void; onEdit: (transaction: Transaction) => void; onTrash: (transaction: Transaction) => void; trashCount: number; openTrash: () => void; onCleanupBankDescriptions: () => void; cleaningUp: boolean }) {
-  const filtered = transactions.filter((item) => [item.description, item.category, item.bank_name, item.from_card, item.to_card, ...visibleTransactionTags(item.tags)].filter(Boolean).join(" ").toLowerCase().includes(search.toLowerCase()));
+  const [typeFilter, setTypeFilter] = useState<"all" | "deposit" | "withdrawal">("all");
+  const [catFilter, setCatFilter] = useState("all");
+
+  const availableCategories = useMemo(
+    () => Array.from(new Set([...transactionCategories, ...transactions.map((t) => t.category).filter(Boolean) as string[]])),
+    [transactions],
+  );
+
+  const filtered = transactions.filter((item) => {
+    if (typeFilter !== "all" && item.type !== typeFilter) return false;
+    if (catFilter !== "all" && (item.category ?? "سایر") !== catFilter) return false;
+    if (!search.trim()) return true;
+    return [item.description, item.category, item.bank_name, item.from_card, item.to_card, ...visibleTransactionTags(item.tags)]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(search.toLowerCase());
+  });
   const messyCount = transactions.filter((item) => needsMobilletCleanup(item.description)).length;
   return (
     <section className="data-view">
-      <ViewHeader kicker="گزارش حساب" title="تراکنش‌ها" text="برداشت‌ها و واریزهای دستی یا ثبت‌شده با اتومیشن." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> تراکنش جدید</button>} />
-      <div className="toolbar"><label className="inline-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی عنوان، تگ، کارت یا بانک..." /></label>{messyCount > 0 && <button className="trash-shortcut" disabled={cleaningUp} onClick={onCleanupBankDescriptions} type="button"><Sparkles size={16} /> {cleaningUp ? "در حال مرتب‌سازی..." : `مرتب‌سازی هوشمند (${messyCount.toLocaleString("fa-IR")})`}</button>}<button className="trash-shortcut" onClick={openTrash} type="button"><Trash2 size={17} /> سطل زباله{trashCount ? <span>{trashCount.toLocaleString("fa-IR")}</span> : null}</button><div className="toolbar-count">{filtered.length.toLocaleString("fa-IR")} مورد</div></div>
+      <ViewHeader kicker="گزارش حساب" title="تراکنش‌ها" text="برداشت‌ها و واریزهای دستی، موبایلت سامان و پیامک بانکی." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> تراکنش جدید</button>} />
+      <div className="toolbar">
+        <label className="inline-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی عنوان، تگ، کارت یا بانک..." /></label>
+        <select className="filter-select" aria-label="فیلتر نوع تراکنش" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value as "all" | "deposit" | "withdrawal")}>
+          <option value="all">همه تراکنش‌ها</option>
+          <option value="deposit">واریز</option>
+          <option value="withdrawal">برداشت</option>
+        </select>
+        <select className="filter-select" aria-label="فیلتر دسته‌بندی" value={catFilter} onChange={(event) => setCatFilter(event.target.value)}>
+          <option value="all">همه دسته‌ها</option>
+          {availableCategories.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+        </select>
+        {messyCount > 0 && (
+          <button className="trash-shortcut smart-clean" disabled={cleaningUp} onClick={onCleanupBankDescriptions} type="button">
+            <Sparkles size={16} /> {cleaningUp ? "در حال مرتب‌سازی..." : `مرتب‌سازی هوشمند (${messyCount.toLocaleString("fa-IR")})`}
+          </button>
+        )}
+        <button className="trash-shortcut" onClick={openTrash} type="button">
+          <Trash2 size={16} /> سطل زباله{trashCount ? <span>{trashCount.toLocaleString("fa-IR")}</span> : null}
+        </button>
+        <div className="toolbar-count">{filtered.length.toLocaleString("fa-IR")} مورد</div>
+      </div>
       <article className="panel data-panel">
-        {filtered.length ? <div className="transactions-list full-list">{filtered.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={onEdit} onTrash={onTrash} />)}</div> : <EmptyState icon={<Search size={24} />} title={search ? "چیزی پیدا نشد" : "لیست تراکنش‌ها خالی است"} text={search ? "عبارت دیگری جست‌وجو کن." : "اولین برداشت یا واریزت را ثبت کن."} action={!search ? <button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> ثبت تراکنش</button> : undefined} />}
+        {filtered.length ? (
+          <>
+            <div className="transactions-table-head">
+              <span>عنوان تراکنش</span>
+              <span style={{ textAlign: "center" }}>تاریخ و ساعت</span>
+              <span style={{ textAlign: "left" }}>مبلغ</span>
+              <span>عملیات</span>
+            </div>
+            <div className="transactions-list full-list">
+              {filtered.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={onEdit} onTrash={onTrash} />)}
+            </div>
+          </>
+        ) : (
+          <EmptyState
+            icon={<Search size={24} />}
+            title={search || typeFilter !== "all" || catFilter !== "all" ? "تراکنشی با این مشخصات پیدا نشد" : "لیست تراکنش‌ها خالی است"}
+            text={search || typeFilter !== "all" || catFilter !== "all" ? "فیلترها یا عبارت جست‌وجو را تغییر بده." : "اولین برداشت یا واریزت را ثبت کن."}
+            action={search || typeFilter !== "all" || catFilter !== "all" ? (
+              <button className="secondary-button small" onClick={() => { setSearch(""); setTypeFilter("all"); setCatFilter("all"); }} type="button">پاک کردن فیلترها</button>
+            ) : (
+              <button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> ثبت تراکنش</button>
+            )}
+          />
+        )}
       </article>
     </section>
   );
@@ -367,7 +876,13 @@ function TrashView({ transactions, currency, onRestore, onDelete }: { transactio
     <section className="data-view">
       <ViewHeader kicker="قابل بازیابی" title="سطل زباله" text="تراکنش‌های حذف‌شده در گزارش‌ها و بودجه حساب نمی‌شوند و تا حذف دائمی قابل بازیابی‌اند." />
       <article className="panel data-panel trash-panel">
-        {transactions.length ? <div className="transactions-list full-list">{transactions.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onRestore={onRestore} onDelete={onDelete} />)}</div> : <EmptyState icon={<Trash2 size={25} />} title="سطل زباله خالی است" text="تراکنشی برای بازیابی یا حذف دائمی وجود ندارد." />}
+        {transactions.length ? (
+          <div className="transactions-list full-list">
+            {transactions.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onRestore={onRestore} onDelete={onDelete} />)}
+          </div>
+        ) : (
+          <EmptyState imageSrc="/bin.webp" title="سطل زباله خالی است" text="تراکنشی برای بازیابی یا حذف دائمی وجود ندارد." />
+        )}
       </article>
     </section>
   );
@@ -378,43 +893,97 @@ function persianDayNumber(date: Date) {
   return Number(value);
 }
 
-function buildCalendar() {
+function buildCalendar(monthOffset = 0) {
   const today = new Date();
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  for (let index = 0; index < 35 && persianDayNumber(start) !== 1; index++) start.setDate(start.getDate() - 1);
-  const blankCount = (start.getDay() + 1) % 7;
+  const [curYear, curMonth] = persianMonthKey(today).split("-").map(Number);
+  const target = shiftPersianMonth(curYear || 1405, curMonth || 9, monthOffset);
+  const firstIso = parsePersianDateInput(`${target.year}/${target.month}/1`);
+  const start = firstIso ? new Date(`${firstIso}T12:00:00Z`) : new Date(today.getFullYear(), today.getMonth(), 1);
+  const blankCount = (start.getUTCDay() + 1) % 7;
   const days: Array<Date | null> = Array.from({ length: blankCount }, () => null);
   for (let index = 0; index < 32; index++) {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
+    const date = new Date(start.getTime() + index * 86_400_000);
     if (index > 0 && persianDayNumber(date) === 1) break;
     days.push(date);
   }
   while (days.length % 7) days.push(null);
-  return days;
+  return { days, title: `${target.label} ${target.year.toLocaleString("fa-IR")}` };
 }
 
 function CalendarView({ transactions, obligations, currency, onEdit, onTrash }: { transactions: Transaction[]; obligations: Obligation[]; currency: string; onEdit: (transaction: Transaction) => void; onTrash: (transaction: Transaction) => void }) {
-  const days = useMemo(() => buildCalendar(), []);
+  const [monthOffset, setMonthOffset] = useState(0);
+  const { days, title } = useMemo(() => buildCalendar(monthOffset), [monthOffset]);
   const todayKey = localDateKey(new Date());
   const [selected, setSelected] = useState(todayKey);
   const transactionsByDay = useMemo(() => transactions.reduce<Record<string, Transaction[]>>((result, item) => { const key = localDateKey(new Date(item.transaction_time)); (result[key] ??= []).push(item); return result; }, {}), [transactions]);
   const selectedTransactions = transactionsByDay[selected] ?? [];
   const selectedObligations = obligations.filter((item) => item.due_date === selected);
   const selectedDate = new Date(`${selected}T12:00:00`);
+  const dayIncome = selectedTransactions.filter((item) => item.type === "deposit").reduce((sum, item) => sum + numberValue(item.amount), 0);
+  const dayExpense = selectedTransactions.filter((item) => item.type === "withdrawal").reduce((sum, item) => sum + numberValue(item.amount), 0);
+
   return (
     <section className="data-view">
       <ViewHeader kicker="نمای ماهانه" title="تقویم مالی" text="روی هر روز بزن تا تراکنش‌ها و سررسیدهای همان روز را ببینی." />
       <div className="calendar-layout">
         <article className="panel calendar-panel">
-          <div className="calendar-title"><div><CalendarDays size={21} /><strong>{new Intl.DateTimeFormat("fa-IR-u-ca-persian", { month: "long", year: "numeric" }).format(days.find(Boolean) as Date)}</strong></div><span>امروز: {shortDate(new Date())}</span></div>
+          <div className="calendar-title">
+            <div><CalendarDays size={21} /><strong>{title}</strong></div>
+            <div className="calendar-nav">
+              <button type="button" onClick={() => setMonthOffset((v) => v - 1)} aria-label="ماه قبل"><ChevronRight size={17} /></button>
+              <button type="button" onClick={() => { setMonthOffset(0); setSelected(todayKey); }}>امروز</button>
+              <button type="button" onClick={() => setMonthOffset((v) => v + 1)} aria-label="ماه بعد"><ChevronLeft size={17} /></button>
+            </div>
+          </div>
           <div className="weekday-row">{["شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه"].map((day) => <span key={day}>{day}</span>)}</div>
-          <div className="calendar-grid">{days.map((date, index) => date ? <button key={localDateKey(date)} className={[localDateKey(date) === selected ? "selected" : "", localDateKey(date) === todayKey ? "today" : "", transactionsByDay[localDateKey(date)]?.length ? "has-data" : ""].join(" ")} onClick={() => setSelected(localDateKey(date))} type="button"><strong>{persianDayNumber(date).toLocaleString("fa-IR")}</strong>{transactionsByDay[localDateKey(date)]?.length ? <span>{transactionsByDay[localDateKey(date)].length.toLocaleString("fa-IR")}</span> : null}{obligations.some((item) => item.due_date === localDateKey(date)) && <i />}</button> : <div className="blank-day" key={`blank-${index}`} />)}</div>
+          <div className="calendar-grid">
+            {days.map((date, index) => {
+              if (!date) return <div className="blank-day" key={`blank-${index}`} />;
+              const key = localDateKey(date);
+              const dayTx = transactionsByDay[key] ?? [];
+              const hasIncome = dayTx.some((tx) => tx.type === "deposit");
+              const hasExpense = dayTx.some((tx) => tx.type === "withdrawal");
+              const hasDue = obligations.some((item) => item.due_date === key);
+              return (
+                <button
+                  key={key}
+                  className={[key === selected ? "selected" : "", key === todayKey ? "today" : ""].join(" ")}
+                  onClick={() => setSelected(key)}
+                  type="button"
+                >
+                  <span>{persianDayNumber(date).toLocaleString("fa-IR")}</span>
+                  <span className="calendar-dots">
+                    {hasIncome && <i style={{ background: "var(--green)" }} />}
+                    {hasExpense && <i style={{ background: "var(--coral)" }} />}
+                    {hasDue && <i style={{ background: "var(--gold)" }} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="calendar-legend">
+            <div className="calendar-legend-tags">
+              <span className="tag-pill" style={{ ["--c" as string]: "var(--green)" }}>● واریز</span>
+              <span className="tag-pill" style={{ ["--c" as string]: "var(--coral)" }}>● برداشت</span>
+              <span className="tag-pill" style={{ ["--c" as string]: "var(--gold)" }}>● سررسید</span>
+            </div>
+            <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}>امروز: {shortDate(new Date())}</span>
+          </div>
         </article>
+
         <article className="panel day-report">
-          <div className="day-report-head"><span>گزارش روز</span><h2>{shortDate(selectedDate)}</h2></div>
-          <div className="day-mini-stats"><div><span>واریز</span><strong>{money(selectedTransactions.filter((item) => item.type === "deposit").reduce((sum, item) => sum + numberValue(item.amount), 0))}</strong></div><div><span>برداشت</span><strong>{money(selectedTransactions.filter((item) => item.type === "withdrawal").reduce((sum, item) => sum + numberValue(item.amount), 0))}</strong></div></div>
-          <div className="day-items">{selectedTransactions.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={onEdit} onTrash={onTrash} />)}{selectedObligations.map((item) => <div className="due-item" key={item.id}><HandCoins size={18} /><div><strong>{item.title}</strong><span>{item.kind === "debt" ? "بدهی سررسیدشده" : "طلب سررسیدشده"}</span></div><b>{money(item.remaining_amount)}</b></div>)}</div>
+          <div className="day-report-head">
+            <h2>گزارش روز</h2>
+            <span className="tag-pill" style={{ ["--c" as string]: "var(--primary)" }}>{shortDate(selectedDate)}</span>
+          </div>
+          <div className="day-mini-stats">
+            <div><span>واریز</span><strong className="pos"><bdi dir="ltr">{money(dayIncome)}</bdi> <small>{currency}</small></strong></div>
+            <div><span>برداشت</span><strong className="neg"><bdi dir="ltr">{money(dayExpense)}</bdi> <small>{currency}</small></strong></div>
+          </div>
+          <div className="day-items">
+            {selectedTransactions.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={onEdit} onTrash={onTrash} />)}
+            {selectedObligations.map((item) => <div className="due-item" key={item.id}><HandCoins size={18} /><div><strong>{item.title}</strong><span>{item.kind === "debt" ? "بدهی سررسیدشده" : "طلب سررسیدشده"}</span></div><b>{money(item.remaining_amount)}</b></div>)}
+          </div>
           {!selectedTransactions.length && !selectedObligations.length && <EmptyState icon={<CalendarDays size={23} />} title="این روز گزارشی ندارد" text="تراکنش یا سررسیدی برای این تاریخ ثبت نشده." />}
         </article>
       </div>
@@ -429,14 +998,53 @@ function ObligationsView({ obligations, currency, openModal }: { obligations: Ob
   return (
     <section className="data-view">
       <ViewHeader kicker="تعهدهای مالی" title="بدهی‌ها و طلب‌ها" text="مبلغ باقی‌مانده و تاریخ سررسید هر تعهد را دنبال کن." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> مورد جدید</button>} />
-      <div className="obligation-summary"><article><span className="icon-tile coral"><ArrowUpRight size={21} /></span><div><span>مجموع بدهی باز</span><strong>{money(debts.reduce((sum, item) => sum + numberValue(item.remaining_amount), 0))} <small>{currency}</small></strong></div></article><article><span className="icon-tile green"><ArrowDownLeft size={21} /></span><div><span>مجموع طلب باز</span><strong>{money(receivables.reduce((sum, item) => sum + numberValue(item.remaining_amount), 0))} <small>{currency}</small></strong></div></article></div>
-      <div className="two-column-view"><ObligationColumn title="بدهی‌های من" items={debts} kind="debt" currency={currency} /><ObligationColumn title="طلب‌های من" items={receivables} kind="receivable" currency={currency} /></div>
+      <div className="obligation-summary">
+        <article className="owed-card">
+          <div>
+            <span className="sub-label">مجموع بدهی باز</span>
+            <strong className="neg"><bdi dir="ltr">{money(debts.reduce((sum, item) => sum + numberValue(item.remaining_amount), 0))}</bdi> <small>{currency}</small></strong>
+          </div>
+          <span className="metric-badge" style={{ ["--c" as string]: "var(--coral)" }}><ArrowUpRight size={22} /></span>
+        </article>
+        <article className="good-card">
+          <div>
+            <span className="sub-label">مجموع طلب باز</span>
+            <strong className="pos"><bdi dir="ltr">{money(receivables.reduce((sum, item) => sum + numberValue(item.remaining_amount), 0))}</bdi> <small>{currency}</small></strong>
+          </div>
+          <span className="metric-badge" style={{ ["--c" as string]: "var(--green)" }}><ArrowDownLeft size={22} /></span>
+        </article>
+      </div>
+      <div className="two-column-view">
+        <ObligationColumn title="بدهی‌های من" items={debts} kind="debt" currency={currency} />
+        <ObligationColumn title="طلب‌های من" items={receivables} kind="receivable" currency={currency} />
+      </div>
     </section>
   );
 }
 
 function ObligationColumn({ title, items, kind, currency }: { title: string; items: Obligation[]; kind: "debt" | "receivable"; currency: string }) {
-  return <article className="panel obligation-column"><div className="column-head"><h2>{title}</h2><span>{items.length.toLocaleString("fa-IR")} مورد</span></div>{items.length ? <div className="obligation-list">{items.map((item) => <div className="obligation-item" key={item.id}><div className={`obligation-badge ${kind}`}><HandCoins size={19} /></div><div><strong>{item.title}</strong><span>{item.counterparty || "بدون نام"}{item.due_date ? ` • سررسید ${shortDate(item.due_date)}` : ""}</span><div className="thin-progress"><i style={{ width: `${Math.max(4, Math.round((numberValue(item.remaining_amount) / Math.max(1, numberValue(item.original_amount))) * 100))}%` }} /></div></div><b>{money(item.remaining_amount)}<small>{currency}</small></b></div>)}</div> : <EmptyState icon={<HandCoins size={23} />} title={kind === "debt" ? "بدهی بازی نداری" : "طلب بازی نداری"} text="موارد جدید بعد از ثبت اینجا دیده می‌شوند." />}</article>;
+  return (
+    <article className="panel obligation-column">
+      <div className="column-head"><h2>{title}</h2><span>{items.length.toLocaleString("fa-IR")} مورد</span></div>
+      {items.length ? (
+        <div className="obligation-list">
+          {items.map((item) => (
+            <div className="obligation-item" key={item.id}>
+              <div className={`obligation-badge ${kind}`}><HandCoins size={19} /></div>
+              <div>
+                <strong>{item.title}</strong>
+                <span>{item.counterparty || "بدون نام"}{item.due_date ? ` • سررسید ${shortDate(item.due_date)}` : ""}</span>
+                <div className="thin-progress"><i style={{ width: `${Math.max(4, Math.round((numberValue(item.remaining_amount) / Math.max(1, numberValue(item.original_amount))) * 100))}%` }} /></div>
+              </div>
+              <b>{money(item.remaining_amount)}<small>{currency}</small></b>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <EmptyState icon={<HandCoins size={23} />} title={kind === "debt" ? "بدهی بازی نداری" : "طلب بازی نداری"} text="موارد جدید بعد از ثبت اینجا دیده می‌شوند." />
+      )}
+    </article>
+  );
 }
 
 function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[]; targets: BudgetTarget[]; currency: string; openModal: () => void }) {
@@ -444,8 +1052,49 @@ function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[];
   return (
     <section className="data-view">
       <ViewHeader kicker="سبد سرمایه" title="دارایی‌ها" text="طلا، نقره، ارز و رمزارزهایت را کنار هم ببین." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> افزودن دارایی</button>} />
-      <div className="asset-hero"><div><span>ارزش ثبت‌شده سبد</span><strong>{money(total)} <small>{currency}</small></strong><p>قیمت‌های خرید یا برآورد دستی فعلی</p></div><div className="asset-orbit"><Coins size={34} /><Bitcoin size={25} /><Landmark size={24} /></div></div>
-      <div className="asset-grid">{assets.map((item) => { const value = numberValue(item.quantity) * numberValue(item.purchase_price); const target = targets.find((targetItem) => targetItem.asset_type === item.asset_type); return <article className="panel asset-card" key={item.id}><div className="asset-card-top"><span style={{ background: `${assetColors[item.asset_type]}1a`, color: assetColors[item.asset_type] }}>{item.asset_type === "btc" ? <Bitcoin size={22} /> : <Coins size={22} />}</span><em>{target ? `هدف ${money(target.target_percentage)}٪` : "بدون هدف"}</em></div><h2>{assetNames[item.asset_type]}</h2><strong>{money(item.quantity)} <small>واحد</small></strong><div className="asset-value"><span>ارزش ثبت‌شده</span><b>{money(value)} {currency}</b></div>{item.purchase_date && <p>ثبت در {shortDate(item.purchase_date)}</p>}</article>; })}{!assets.length && <article className="panel asset-empty"><EmptyState icon={<Coins size={25} />} title="سبد دارایی خالی است" text="اولین دارایی مثل طلا، دلار یا بیت‌کوین را اضافه کن." action={<button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> افزودن دارایی</button>} /></article>}</div>
+      <div className="hero-panel asset-hero">
+        <div>
+          <span>مجموع ارزش ثبت‌شده سبد</span>
+          <strong><bdi dir="ltr">{money(total)}</bdi> <small>{currency}</small></strong>
+          <p>قیمت‌های خرید یا برآورد دستی فعلی</p>
+        </div>
+        <svg className="asset-hero-curve" width="420" height="105" viewBox="0 0 490 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="assetCurveGrad" x2="0" y2="1">
+              <stop stopColor="#70dfff" stopOpacity="0.45" />
+              <stop offset="1" stopColor="#5264ff" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d="M4 102 Q36 74 65 85 T132 64 T205 57 T287 42 T361 31 T410 35 T480 10" stroke="#97eeff" strokeWidth="4" fill="none" />
+          <path d="M4 102 Q36 74 65 85 T132 64 T205 57 T287 42 T361 31 T410 35 T480 10 V120H4Z" fill="url(#assetCurveGrad)" />
+          <circle cx="480" cy="10" r="6" fill="white" />
+        </svg>
+      </div>
+      <div className="asset-grid">
+        {assets.map((item) => {
+          const value = numberValue(item.quantity) * numberValue(item.purchase_price);
+          const target = targets.find((targetItem) => targetItem.asset_type === item.asset_type);
+          return (
+            <article className="panel asset-card" key={item.id}>
+              <div className="asset-card-top">
+                <span style={{ background: `${assetColors[item.asset_type]}22`, color: assetColors[item.asset_type] }}>
+                  {item.asset_type === "btc" ? <Bitcoin size={22} /> : <Coins size={22} />}
+                </span>
+                <em>{target ? `هدف ${money(target.target_percentage)}٪` : "ثبت دستی"}</em>
+              </div>
+              <h2>{assetNames[item.asset_type]}</h2>
+              <strong>{money(item.quantity)} <small>واحد</small></strong>
+              <div className="asset-value"><span>ارزش ثبت‌شده</span><b>{money(value)} {currency}</b></div>
+              {item.purchase_date && <p>ثبت در {shortDate(item.purchase_date)}</p>}
+            </article>
+          );
+        })}
+        {!assets.length && (
+          <article className="panel asset-empty">
+            <EmptyState icon={<Coins size={25} />} title="سبد دارایی خالی است" text="اولین دارایی مثل طلا، دلار یا بیت‌کوین را اضافه کن." action={<button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> افزودن دارایی</button>} />
+          </article>
+        )}
+      </div>
       <div className="price-notice"><ShieldCheck size={20} /><div><strong>قیمت لحظه‌ای هنوز متصل نشده</strong><p>برای طلای ایران، ارز آزاد و نقره باید منبع قیمت قابل‌اعتماد انتخاب شود. تا آن زمان ارزش هر دارایی را دستی وارد می‌کنی.</p></div></div>
     </section>
   );
@@ -456,10 +1105,67 @@ function BudgetView({ budgets, targets, transactions, currency, openModal, onDel
     <section className="data-view">
       <ViewHeader kicker="برنامه مالی" title="بودجه‌بندی" text="برای هزینه‌های ماه و ترکیب دارایی‌ها هدف مشخص کن." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> بودجه جدید</button>} />
       <div className="budget-layout">
-        <article className="panel budget-list-panel"><div className="column-head"><h2>بودجه‌ها</h2><span>{budgets.length.toLocaleString("fa-IR")} بودجه</span></div>{budgets.length ? <div className="budget-list">{budgets.map((item) => { const matched = budgetTransactions(item, transactions); const spent = matched.reduce((sum, transaction) => sum + numberValue(transaction.amount), 0); const used = Math.min(100, Math.round((spent / Math.max(1, numberValue(item.amount))) * 100)); const inferredTag = !item.tag ? Array.from(new Set(transactions.flatMap((transaction) => visibleTransactionTags(transaction.tags)))).find((tag) => item.name.toLocaleLowerCase("fa-IR").includes(tag.toLocaleLowerCase("fa-IR"))) : null; const scope = item.tag || inferredTag; return <div className="budget-row" key={item.id}><div className="budget-row-head"><div><strong>{item.name}</strong><span>{shortDate(item.period_start)} تا {shortDate(item.period_end)}</span>{scope ? <em><Tag size={11} /> فقط #{scope}</em> : <em>همه هزینه‌های این بازه</em>}</div><div className="budget-row-actions"><b>{used.toLocaleString("fa-IR")}٪</b><button type="button" onClick={() => onDelete(item)} aria-label={`حذف بودجه ${item.name}`}><Trash2 size={14} /> حذف</button></div></div><div className="budget-track"><i style={{ width: `${used}%` }} /></div><div className="budget-foot"><span>{money(spent)} {currency} مصرف</span><span>{money(Math.max(0, numberValue(item.amount) - spent))} {currency} باقی‌مانده</span></div></div>; })}</div> : <EmptyState icon={<Target size={23} />} title="هنوز بودجه‌ای تعریف نکردی" text="یک سقف هزینه ماهانه بساز و روند مصرفش را ببین." action={<button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> ساخت بودجه</button>} />}</article>
-        <article className="panel targets-panel"><div className="column-head"><h2>هدف ترکیب دارایی</h2><span>مجموع {money(targets.reduce((sum, item) => sum + numberValue(item.target_percentage), 0))}٪</span></div>{targets.length ? <div className="target-list">{targets.map((item) => <div key={item.id}><span>{assetNames[item.asset_type as Asset["asset_type"]] ?? item.asset_type}</span><div><i style={{ width: `${numberValue(item.target_percentage)}%` }} /></div><strong>{money(item.target_percentage)}٪</strong></div>)}</div> : <EmptyState icon={<Coins size={23} />} title="هدفی برای سبد ثبت نشده" text="بعداً می‌توانی درصد مطلوب طلا، ارز و رمزارز را مشخص کنی." />}</article>
+        <article className="panel budget-list-panel">
+          <div className="column-head"><h2>بودجه‌ها</h2><span>{budgets.length.toLocaleString("fa-IR")} بودجه</span></div>
+          {budgets.length ? (
+            <div className="budget-list">
+              {budgets.map((item) => {
+                const matched = budgetTransactions(item, transactions);
+                const spent = matched.reduce((sum, transaction) => sum + numberValue(transaction.amount), 0);
+                const used = Math.min(100, Math.round((spent / Math.max(1, numberValue(item.amount))) * 100));
+                const inferredTag = !item.tag ? Array.from(new Set(transactions.flatMap((transaction) => visibleTransactionTags(transaction.tags)))).find((tag) => item.name.toLocaleLowerCase("fa-IR").includes(tag.toLocaleLowerCase("fa-IR"))) : null;
+                const scope = item.tag || inferredTag;
+                return (
+                  <div className="budget-row" key={item.id}>
+                    <div className="budget-row-head">
+                      <div>
+                        <strong>{item.name}</strong>
+                        <span>{shortDate(item.period_start)} تا {shortDate(item.period_end)}</span>
+                        {scope ? <em><Tag size={11} /> فقط #{scope}</em> : <em>همه هزینه‌های این بازه</em>}
+                      </div>
+                      <div className="budget-row-actions">
+                        <b>{used.toLocaleString("fa-IR")}٪</b>
+                        <button type="button" onClick={() => onDelete(item)} aria-label={`حذف بودجه ${item.name}`}><Trash2 size={14} /> حذف</button>
+                      </div>
+                    </div>
+                    <div className="budget-track"><i style={{ width: `${used}%` }} /></div>
+                    <div className="budget-foot">
+                      <span>{money(spent)} {currency} مصرف</span>
+                      <span>{money(Math.max(0, numberValue(item.amount) - spent))} {currency} باقی‌مانده</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <EmptyState icon={<Target size={23} />} title="هنوز بودجه‌ای تعریف نکردی" text="یک سقف هزینه ماهانه بساز و روند مصرفش را ببین." action={<button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> ساخت بودجه</button>} />
+          )}
+        </article>
+        <article className="panel targets-panel">
+          <div className="column-head"><h2>هدف ترکیب دارایی</h2><span>مجموع {money(targets.reduce((sum, item) => sum + numberValue(item.target_percentage), 0))}٪</span></div>
+          {targets.length ? (
+            <div className="target-list">
+              {targets.map((item) => (
+                <div key={item.id}>
+                  <span>{assetNames[item.asset_type as Asset["asset_type"]] ?? item.asset_type}</span>
+                  <div><i style={{ width: `${numberValue(item.target_percentage)}%` }} /></div>
+                  <strong>{money(item.target_percentage)}٪</strong>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={<Coins size={23} />} title="هدفی برای سبد ثبت نشده" text="بعداً می‌توانی درصد مطلوب طلا، ارز و رمزارز را مشخص کنی." />
+          )}
+        </article>
       </div>
-      <div className="budget-tip"><Sparkles size={20} /><div><strong>پیشنهاد ساده برای شروع</strong><p>اول هزینه ثابت ماهانه و مبلغ پس‌انداز را جدا کن. بعد برای هر گروه دارایی درصد هدف بگذار؛ این بخش توصیه سرمایه‌گذاری نیست.</p></div></div>
+      <div className="budget-tip">
+        <Sparkles size={22} />
+        <div style={{ position: "relative", zIndex: 1 }}>
+          <strong>پیشنهاد هوشمند برای شروع</strong>
+          <p>اول هزینه ثابت ماهانه و مبلغ پس‌انداز را جدا کن. بعد برای هر گروه دارایی درصد هدف بگذار؛ این بخش توصیه سرمایه‌گذاری نیست.</p>
+        </div>
+        <InsightWaveSvg idPrefix="budget-tip" />
+      </div>
     </section>
   );
 }
@@ -690,7 +1396,7 @@ function InstallView() {
   return (
     <section className="data-view install-view">
       <ViewHeader kicker="نسخه قابل نصب" title="نصب دارایی‌بان" text="دارایی‌بان را مثل یک برنامه واقعی روی صفحه اصلی گوشی یا دسکتاپ داشته باش." />
-      <div className="install-hero panel">
+      <div className="install-hero hero-panel">
         <div className="install-app-icon"><BrandMark /></div>
         <div><span>{installed ? "نصب شده" : "آماده نصب"}</span><h2>دارایی‌بان</h2><p>اجرای تمام‌صفحه، دسترسی سریع و ظاهر هماهنگ با گوشی</p></div>
         {installed ? <div className="installed-badge"><Check size={18} /> روی دستگاه نصب است</div> : promptEvent ? <button className="primary-button install-button" onClick={() => void install()} type="button"><Download size={19} /> نصب برنامه</button> : null}
@@ -959,7 +1665,7 @@ export function FinanceApp({ session }: { session: Session }) {
   }
 
   function toggleTheme() {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
     window.localStorage.setItem("darayiban-theme", next);
   }
@@ -1235,17 +1941,68 @@ export function FinanceApp({ session }: { session: Session }) {
     <main className="app-shell" dir="rtl">
       <aside className={menuOpen ? "sidebar sidebar-open" : "sidebar"}>
         <div className="brand"><BrandMark /><div><strong>دارایی‌بان</strong><span>دستیار مالی شخصی</span></div></div>
-        <button className="close-menu" onClick={() => setMenuOpen(false)} aria-label="بستن منو"><X /></button>
-        <nav className="main-nav" aria-label="منوی اصلی"><p>فضای مالی من</p>{navItems.map((item) => { const Icon = item.icon; const count = item.id === "obligations" ? obligations.filter((obligation) => !["settled", "cancelled"].includes(obligation.status)).length : item.id === "trash" ? trashTransactions.length : 0; return <button className={activeView === item.id ? "nav-item active" : "nav-item"} key={item.id} onClick={() => openView(item.id)} type="button"><Icon size={20} /><span>{item.label}</span>{count > 0 && <em>{count.toLocaleString("fa-IR")}</em>}</button>; })}</nav>
-        <div className="automation-card"><div className="automation-icon"><Sparkles size={20} /></div><strong>ثبت خودکار تراکنش</strong><p>پیامک بانکی را وصل کن تا تراکنش‌ها بدون ورود دستی ثبت شوند.</p><button onClick={() => openView("academy")} type="button">راه‌اندازی اتومیشن</button></div>
-        <div className="sidebar-settings"><button className="settings-link" onClick={toggleTheme} type="button"><Moon className="theme-light-only" size={19} /><Sun className="theme-dark-only" size={19} /><span className="theme-light-only">حالت تاریک</span><span className="theme-dark-only">حالت روشن</span></button><button className="settings-link" onClick={() => { setModal("password"); setMenuOpen(false); }} type="button"><LockKeyhole size={19} /> {googleOnlyAccount && !passwordReady ? "ساخت رمز ورود" : "تغییر رمز ورود"}</button></div>
-        <div className="profile-card"><div className="avatar">{name.slice(0, 1)}</div><div><strong>{name}</strong><span>{session.user.email}</span></div><button className="logout-button" onClick={() => void supabase.auth.signOut()} aria-label="خروج" type="button"><LogOut size={18} /></button></div>
+        <button className="close-menu" onClick={() => setMenuOpen(false)} aria-label="بستن منو" type="button"><X size={19} /></button>
+        <nav className="main-nav" aria-label="منوی اصلی">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const count = item.id === "obligations" ? obligations.filter((obligation) => !["settled", "cancelled"].includes(obligation.status)).length : item.id === "trash" ? trashTransactions.length : 0;
+            return (
+              <button
+                className={activeView === item.id ? "nav-item active" : "nav-item"}
+                data-nav={item.id}
+                aria-current={activeView === item.id ? "page" : undefined}
+                key={item.id}
+                onClick={() => openView(item.id)}
+                type="button"
+              >
+                <Icon size={20} />
+                <span>{item.label}</span>
+                {count > 0 && <em>{count.toLocaleString("fa-IR")}</em>}
+              </button>
+            );
+          })}
+        </nav>
+        <section className="automation-card hero-panel">
+          <div className="automation-card-head"><Sparkles size={19} /><span>ثبت خودکار تراکنش</span></div>
+          <p>پیامک بانکی یا موبایلت سامان را وصل کن تا تراکنش‌ها خودکار ثبت شوند.</p>
+          <button onClick={() => openView("academy")} type="button">راه‌اندازی اتوماسیون <ChevronLeft size={16} /></button>
+        </section>
+        <div className="sidebar-footer">
+          <button className="sidebar-footer-btn" onClick={() => { setModal("password"); setMenuOpen(false); }} type="button">
+            <LockKeyhole size={15} /> {googleOnlyAccount && !passwordReady ? "ساخت رمز" : "رمز ورود"}
+          </button>
+          <button className="sidebar-footer-btn danger" onClick={() => void supabase.auth.signOut()} type="button">
+            <LogOut size={15} /> خروج
+          </button>
+        </div>
       </aside>
-      {menuOpen && <button className="sidebar-backdrop" onClick={() => setMenuOpen(false)} aria-label="بستن منو" />}
+      {menuOpen && <button className="sidebar-backdrop" onClick={() => setMenuOpen(false)} aria-label="بستن منو" type="button" />}
 
       <div className="workspace">
-        <header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منو"><Menu /></button><div className="mobile-brand"><BrandMark /><strong>دارایی‌بان</strong></div><label className="search-box"><Search size={19} /><input value={search} onChange={(event) => setSearch(event.target.value)} onFocus={() => activeView !== "transactions" && setActiveView("transactions")} placeholder="جست‌وجو در تراکنش‌ها..." aria-label="جست‌وجو" /></label><button className="topbar-icon theme-toggle" onClick={toggleTheme} aria-label="تغییر حالت نمایش" title="تغییر حالت نمایش"><Moon className="theme-light-only" size={20} /><Sun className="theme-dark-only" size={20} /></button><button className="topbar-icon" onClick={() => openView("notifications")} aria-label="تنظیمات اعلان‌ها"><Bell size={20} />{(pushEnabled || obligations.some((item) => item.due_date && new Date(item.due_date) <= new Date())) && <i />}</button><button className="profile-chip" onClick={() => setModal("password")} type="button"><span>{name.slice(0, 1)}</span><div><strong>{name}</strong><small>تنظیم رمز ورود</small></div><LockKeyhole size={16} /></button></header>
-        {notice && <div className="global-notice"><span>{notice}</span><button onClick={() => setNotice(null)} aria-label="بستن"><X size={17} /></button></div>}
+        <header className="topbar">
+          <button className="menu-button" onClick={() => setMenuOpen(true)} aria-label="باز کردن منو" type="button"><Menu size={20} /></button>
+          <button className="mobile-brand" onClick={() => openView("dashboard")} type="button" style={{ border: 0, background: "transparent", padding: 0 }}>
+            <BrandMark /><strong>دارایی‌بان</strong>
+          </button>
+          <label className="search-box">
+            <Search size={18} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} onFocus={() => activeView !== "transactions" && setActiveView("transactions")} placeholder="جستجو در تراکنش‌ها…" aria-label="جستجو" />
+          </label>
+          <button className="topbar-icon" onClick={toggleTheme} aria-label="تغییر تم" title="تغییر تم" type="button">
+            <Moon className="theme-light-only" size={19} />
+            <Sun className="theme-dark-only" size={19} />
+          </button>
+          <button className="topbar-icon" onClick={() => openView("notifications")} aria-label="اعلان‌ها" title="اعلان‌ها" type="button">
+            <Bell size={19} />
+            {(pushEnabled || obligations.some((item) => item.due_date && new Date(item.due_date) <= new Date())) && <i />}
+          </button>
+          <button className="profile-chip" onClick={() => setModal("password")} aria-label="حساب کاربری" type="button">
+            <span className="profile-chip-avatar">{name.slice(0, 1)}</span>
+            <strong>{name}</strong>
+            <ChevronDown size={16} />
+          </button>
+        </header>
+        {notice && <div className="global-notice" role="status"><span>{notice}</span><button onClick={() => setNotice(null)} aria-label="بستن" type="button"><X size={16} /></button></div>}
         <div className="page-content">
           {activeView === "assistant" && <AssistantView userId={userId} onChanged={() => loadData(true)} onNotifications={() => openView("notifications")} pushEnabled={pushEnabled} />}
           {activeView === "dashboard" && <DashboardView name={name} transactions={transactions} obligations={obligations} assets={assets} budgets={budgets} bankBalances={bankBalances} currency={currency} openModal={(kind) => kind === "transaction" ? openNewTransaction() : setModal(kind)} openView={openView} editTransaction={editTransaction} editBankBalance={editBankBalance} trashTransaction={(transaction) => void moveToTrash(transaction)} onRefresh={() => void refreshData()} refreshing={refreshing} showPasswordNudge={googleOnlyAccount && !passwordReady} openPassword={() => setModal("password")} />}
@@ -1262,9 +2019,26 @@ export function FinanceApp({ session }: { session: Session }) {
         </div>
       </div>
 
-      <nav className="mobile-nav" aria-label="منوی پایین موبایل">{navItems.slice(0, 5).map((item) => { const Icon = item.icon; return <button key={item.id} className={activeView === item.id ? "active" : ""} onClick={() => openView(item.id)} type="button"><Icon size={20} /><span>{item.label.replace("تقویم مالی", "تقویم").replace("بدهی و طلب", "بدهی‌ها")}</span></button>; })}</nav>
+      <nav className="mobile-nav" aria-label="منوی پایین موبایل">
+        <button className={activeView === "dashboard" ? "active" : ""} onClick={() => openView("dashboard")} type="button"><House size={20} /><span>خانه</span></button>
+        <button className={activeView === "transactions" ? "active" : ""} onClick={() => openView("transactions")} type="button"><ReceiptText size={20} /><span>تراکنش‌ها</span></button>
+        <button className={activeView === "assistant" ? "active" : ""} onClick={() => openView("assistant")} type="button"><Sparkles size={20} /><span>دستیار مالی</span></button>
+        <button className={activeView === "assets" ? "active" : ""} onClick={() => openView("assets")} type="button"><Coins size={20} /><span>دارایی‌ها</span></button>
+        <button className={!["dashboard", "transactions", "assistant", "assets"].includes(activeView) ? "active" : ""} onClick={() => setMenuOpen(true)} type="button"><Ellipsis size={20} /><span>بیشتر</span></button>
+      </nav>
 
-      {modal === "password" && <Modal title={googleOnlyAccount && !passwordReady ? "ساخت رمز ورود" : "تغییر رمز ورود"} onClose={() => setModal(null)}><form className="data-form password-form" onSubmit={savePassword}><p>{googleOnlyAccount && !passwordReady ? "این رمز به همان حساب گوگل وصل می‌شود؛ بعد از ذخیره می‌توانی با ایمیل و رمز وارد شوی." : "رمز جدید را وارد کن؛ نشست فعلی حسابت حفظ می‌شود."}</p><label><span>ایمیل حساب</span><input dir="ltr" value={session.user.email ?? ""} readOnly /></label><label><span>رمز جدید</span><input name="password" type="password" minLength={8} autoComplete="new-password" placeholder="حداقل ۸ کاراکتر" dir="ltr" required /></label><label><span>تکرار رمز جدید</span><input name="password_confirmation" type="password" minLength={8} autoComplete="new-password" placeholder="رمز را دوباره وارد کن" dir="ltr" required /></label><button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره رمز ورود"}</button></form></Modal>}
+      {modal === "password" && (
+        <Modal title={googleOnlyAccount && !passwordReady ? "حساب کاربری و ساخت رمز" : "حساب کاربری و تغییر رمز"} onClose={() => setModal(null)}>
+          <form className="data-form password-form" onSubmit={savePassword}>
+            <p>{googleOnlyAccount && !passwordReady ? "این رمز به همان حساب گوگل وصل می‌شود؛ بعد از ذخیره می‌توانی با ایمیل و رمز وارد شوی." : "رمز جدید را وارد کن؛ نشست فعلی حسابت حفظ می‌شود."}</p>
+            <label><span>ایمیل حساب</span><input dir="ltr" value={session.user.email ?? ""} readOnly /></label>
+            <label><span>رمز جدید</span><input name="password" type="password" minLength={8} autoComplete="new-password" placeholder="حداقل ۸ کاراکتر" dir="ltr" required /></label>
+            <label><span>تکرار رمز جدید</span><input name="password_confirmation" type="password" minLength={8} autoComplete="new-password" placeholder="رمز را دوباره وارد کن" dir="ltr" required /></label>
+            <button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره رمز ورود"}</button>
+            <button className="secondary-danger-button form-submit" onClick={() => void supabase.auth.signOut()} type="button"><LogOut size={16} /> خروج از حساب کاربری</button>
+          </form>
+        </Modal>
+      )}
       {modal === "bank-balance" && editingBankBalance && <Modal title={`ویرایش موجودی بانک ${editingBankBalance.bank_name}`} onClose={() => { setModal(null); setEditingBankBalance(null); }}><form className="data-form bank-balance-form" onSubmit={saveBankBalance}><div className="manual-balance-account"><Landmark size={20} /><div><strong>بانک {editingBankBalance.bank_name}</strong><span>{editingBankBalance.account_hint ? `حساب ${editingBankBalance.account_hint}` : "حساب بانکی"}</span></div></div><label><span>موجودی فعلی به {currency}</span><input name="balance" type="number" min="0" step="1" inputMode="numeric" defaultValue={numberValue(editingBankBalance.balance)} autoFocus required /></label><p>مبلغ دستی با زمان فعلی ثبت می‌شود. پیامک جدیدتر می‌تواند موجودی را خودکار به‌روز کند، اما پیامک قدیمیِ با تأخیر این عدد را تغییر نمی‌دهد.</p><button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره موجودی"}</button></form></Modal>}
       {modal === "transaction" && <Modal title={editingTransaction ? "ویرایش تراکنش" : "تراکنش جدید"} onClose={() => { setModal(null); setEditingTransaction(null); }}><form className="data-form" onSubmit={saveTransaction}>
         <div className="segmented"><label><input type="radio" name="type" value="withdrawal" defaultChecked={!editingTransaction || editingTransaction.type === "withdrawal"} /><span>برداشت</span></label><label><input type="radio" name="type" value="deposit" defaultChecked={editingTransaction?.type === "deposit"} /><span>واریز</span></label></div>
@@ -1280,8 +2054,8 @@ export function FinanceApp({ session }: { session: Session }) {
             (tx) => tx.id !== editingTransaction?.id && extractMerchantKey(tx) === mKey && isAutoGeneratedBankDescription(tx.description),
           ).length;
           return (
-            <label style={{ display: "flex", alignItems: "center", gap: "0.55rem", padding: "0.6rem 0.75rem", borderRadius: "10px", background: "rgba(99,102,241,0.1)", fontSize: "0.84rem", cursor: "pointer" }}>
-              <input type="checkbox" name="learn_merchant" defaultChecked style={{ width: "auto" }} />
+            <label className="learn-merchant-toggle">
+              <input type="checkbox" name="learn_merchant" defaultChecked />
               <span>
                 یادگیری خودکار برای این فروشگاه/فرستنده
                 {peerAutoCount > 0 ? ` (اعمال روی ${peerAutoCount.toLocaleString("fa-IR")} تراکنش مشابه و خریدهای آینده)` : " (اعمال خودکار روی خریدهای آینده)"}

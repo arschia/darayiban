@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, RefreshCw, ShieldCheck, UserRound } from "lucide-react";
 import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
@@ -10,16 +10,16 @@ import { supabase } from "../lib/supabase";
 import { getAuthRedirectUrl } from "../lib/site-url";
 
 function BrandMark() {
-  return <div className="brand-mark auth-brand-mark" aria-hidden="true"><span /><span /><span /></div>;
+  return <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>;
 }
 
 function GoogleIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
-      <path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.4-.18-2.07H12v3.92h5.38a4.6 4.6 0 0 1-2 3.02v2.54h3.24c1.9-1.75 2.98-4.33 2.98-7.41Z" />
-      <path fill="#34A853" d="M12 22c2.7 0 4.97-.9 6.63-2.36l-3.24-2.54c-.9.6-2.05.96-3.39.96-2.61 0-4.82-1.76-5.61-4.13H3.04v2.62A10 10 0 0 0 12 22Z" />
-      <path fill="#FBBC05" d="M6.39 13.93A6.02 6.02 0 0 1 6.07 12c0-.67.12-1.32.32-1.93V7.45H3.04A10 10 0 0 0 2 12c0 1.61.38 3.14 1.04 4.55l3.35-2.62Z" />
-      <path fill="#EA4335" d="M12 5.94c1.47 0 2.78.5 3.81 1.49l2.86-2.86A9.58 9.58 0 0 0 12 2a10 10 0 0 0-8.96 5.45l3.35 2.62C7.18 7.7 9.39 5.94 12 5.94Z" />
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22">
+      <path fill="#4285F4" d="M23.49 12.27c0-.85-.07-1.67-.22-2.45H12v4.64h6.44a5.52 5.52 0 0 1-2.39 3.62v3.01h3.87c2.27-2.09 3.57-5.17 3.57-8.82Z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.92-2.91l-3.87-3.01c-1.07.72-2.44 1.14-4.05 1.14-3.13 0-5.78-2.11-6.73-4.96h-4v3.1A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.27 14.26a7.25 7.25 0 0 1 0-4.52v-3.1h-4a12 12 0 0 0 0 10.72Z" />
+      <path fill="#EA4335" d="M12 4.78c1.76 0 3.34.6 4.58 1.79L20 3.14A11.5 11.5 0 0 0 12 0 12 12 0 0 0 1.27 6.64l4 3.1C6.22 6.89 8.87 4.78 12 4.78Z" />
     </svg>
   );
 }
@@ -35,6 +35,7 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -104,9 +105,14 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
     setMessage(null);
 
+    if (mode === "signup" && password !== confirmPassword) {
+      setMessage({ type: "error", text: "تکرار رمز عبور با رمز واردشده یکسان نیست." });
+      return;
+    }
+
+    setLoading(true);
     if (mode === "signup") {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
@@ -121,6 +127,7 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
       } else if (!data.session) {
         setPendingEmail(email.trim());
         setPassword("");
+        setConfirmPassword("");
       }
     } else {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -151,39 +158,74 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
   function changeMode(nextMode: "login" | "signup") {
     setMode(nextMode);
     setPendingEmail("");
+    setConfirmPassword("");
     setMessage(null);
   }
 
   return (
-    <main className="auth-page" dir="rtl">
-      <section className="auth-visual">
-        <div className="auth-visual-content">
-          <div className="auth-logo"><BrandMark /><strong>دارایی‌بان</strong></div>
-          <div className="auth-copy">
-            <span><Sparkles size={16} /> دستیار مالی فارسی</span>
-            <h1>پول‌هایت را<br />واضح‌تر ببین.</h1>
-            <p>تراکنش‌ها، بدهی‌ها، بودجه و دارایی‌هایت در یک فضای امن و مرتب.</p>
+    <div className="auth-page" dir="rtl">
+      <section className="auth-visual" aria-label="دارایی‌بان">
+        <div className="auth-orbit" aria-hidden="true" />
+        <div className="auth-wordmark">
+          <BrandMark />
+          <span>دارایی‌بان</span>
+        </div>
+
+        <div className="auth-pitch">
+          <div className="auth-pill">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <path d="M12 0C13.5 8.4 15.6 10.5 24 12 15.6 13.5 13.5 15.6 12 24 10.5 15.6 8.4 13.5 0 12 8.4 10.5 10.5 8.4 12 0" />
+            </svg>
+            دستیار مالی فارسی
           </div>
-          <div className="auth-preview-card">
-            <div className="preview-card-top"><span>رشد دارایی این ماه</span><strong>+۸٫۲٪</strong></div>
-            <div className="preview-bars"><i /><i /><i /><i /><i /><i /></div>
+          <h1>پول‌هایت را<br />واضح‌تر ببین.</h1>
+          <p>تراکنش‌ها، بدهی‌ها، بودجه و دارایی‌هایت در یک فضای امن و مرتب.</p>
+
+          <div className="auth-growth" aria-label="رشد دارایی این ماه">
+            <div className="auth-growth-head">
+              <span>رشد دارایی این ماه</span>
+              <bdi dir="ltr">+۸٫۲٪</bdi>
+            </div>
+            <svg className="auth-graph" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="authWash" x1="0" y1="0" x2="0" y2="1">
+                  <stop stopColor="#e0ebff" stopOpacity="0.76" />
+                  <stop offset="0.46" stopColor="#a6baff" stopOpacity="0.35" />
+                  <stop offset="1" stopColor="#7985ff" stopOpacity="0" />
+                </linearGradient>
+                <filter id="authGlow" x="-30%" y="-100%" height="300%" width="160%">
+                  <feGaussianBlur stdDeviation="6" />
+                </filter>
+                <path id="authCurve" d="M4 103 C78 60 93 104 159 74 S244 87 309 57 S374 63 451 40 S548 19 590 9" />
+              </defs>
+              <path d="M4 103 C78 60 93 104 159 74 S244 87 309 57 S374 63 451 40 S548 19 590 9 V120H4Z" fill="url(#authWash)" />
+              <g fill="none" stroke="white" strokeLinecap="round">
+                <use href="#authCurve" strokeWidth="7" filter="url(#authGlow)" opacity="0.54" />
+                <use href="#authCurve" strokeWidth="3.2" />
+              </g>
+              <circle cx="590" cy="9" r="15" fill="white" opacity="0.84" filter="url(#authGlow)" />
+              <circle cx="590" cy="9" r="7.8" fill="white" />
+            </svg>
           </div>
-          <div className="security-note"><ShieldCheck size={17} /> اطلاعات هر حساب کاملاً از دیگران جداست.</div>
+        </div>
+
+        <div className="auth-privacy">
+          <ShieldCheck size={20} />
+          <span>اطلاعات هر حساب کاملاً جدا و با امنیت بالا نگهداری می‌شود.</span>
         </div>
       </section>
 
-      <section className="auth-form-side">
+      <main className="auth-form-side">
         <div className="auth-form-wrap">
-          <div className="auth-mobile-logo"><BrandMark /><strong>دارایی‌بان</strong></div>
           <p className="auth-kicker">{mode === "login" ? "خوش برگشتی" : "شروع مدیریت مالی"}</p>
           <h2>{mode === "login" ? "وارد حساب خودت شو" : "حساب رایگان بساز"}</h2>
           <p className="auth-subtitle">
             {mode === "login" ? "برای دیدن داشبورد مالی، اطلاعاتت را وارد کن." : "کمتر از یک دقیقه تا داشبورد شخصی تو مانده."}
           </p>
 
-          <div className="auth-tabs" role="tablist">
-            <button className={mode === "login" ? "active" : ""} onClick={() => changeMode("login")} type="button">ورود</button>
-            <button className={mode === "signup" ? "active" : ""} onClick={() => changeMode("signup")} type="button">ثبت‌نام</button>
+          <div className="auth-tabs" role="tablist" aria-label="ورود یا ثبت‌نام">
+            <button className={mode === "login" ? "active" : ""} role="tab" aria-selected={mode === "login"} onClick={() => changeMode("login")} type="button">ورود</button>
+            <button className={mode === "signup" ? "active" : ""} role="tab" aria-selected={mode === "signup"} onClick={() => changeMode("signup")} type="button">ثبت‌نام</button>
           </div>
 
           <button className="auth-google" disabled={googleLoading || loading} onClick={() => void signInWithGoogle()} type="button">
@@ -191,57 +233,78 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
             <span>{googleLoading ? "در حال اتصال به گوگل..." : "ادامه با حساب گوگل"}</span>
           </button>
 
-          <div className="auth-divider"><span>یا با ایمیل</span></div>
+          <div className="auth-divider">یا با ایمیل</div>
 
-          {pendingEmail && mode === "signup" ? <section className="auth-confirmation" role="status" aria-live="polite">
-            <div className="auth-confirmation-icon"><CheckCircle2 size={28} /></div>
-            <h3>ایمیلت را بررسی کن</h3>
-            <p>اگر این ایمیل تازه باشد، لینک تأیید تا چند دقیقه دیگر برای <strong dir="ltr">{pendingEmail}</strong> می‌رسد.</p>
-            <small>پوشه Spam یا Promotions را هم ببین. اگر قبلاً با همین ایمیل از گوگل وارد شده‌ای، ایمیل جداگانه‌ای ارسال نمی‌شود؛ با گوگل وارد شو و داخل حساب یک رمز بساز.</small>
-            {message && <div className={`auth-message ${message.type}`}>{message.text}</div>}
-            <button className="auth-resend" disabled={resending} onClick={() => void resendConfirmation()} type="button"><RefreshCw className={resending ? "spin" : ""} size={17} />{resending ? "در حال ارسال..." : "ارسال دوباره ایمیل تأیید"}</button>
-            <button className="auth-back-login" onClick={() => changeMode("login")} type="button">بعد از تأیید، ورود به حساب <ArrowLeft size={17} /></button>
-          </section> : <form className="auth-form" onSubmit={submit}>
-            {mode === "signup" && (
+          {pendingEmail && mode === "signup" ? (
+            <section className="auth-confirmation" role="status" aria-live="polite">
+              <div className="auth-confirmation-icon"><CheckCircle2 size={28} /></div>
+              <h3>ایمیلت را بررسی کن</h3>
+              <p>اگر این ایمیل تازه باشد، لینک تأیید تا چند دقیقه دیگر برای <strong dir="ltr">{pendingEmail}</strong> می‌رسد.</p>
+              <small>پوشه Spam یا Promotions را هم ببین. اگر قبلاً با همین ایمیل از گوگل وارد شده‌ای، با گوگل وارد شو و داخل حساب برایش رمز بساز.</small>
+              {message && <div className={`auth-message ${message.type}`}>{message.text}</div>}
+              <button className="auth-resend" disabled={resending} onClick={() => void resendConfirmation()} type="button">
+                <RefreshCw className={resending ? "spin" : ""} size={17} />
+                {resending ? "در حال ارسال..." : "ارسال دوباره ایمیل تأیید"}
+              </button>
+              <button className="auth-back-login" onClick={() => changeMode("login")} type="button">
+                بعد از تأیید، ورود به حساب <ArrowLeft size={17} />
+              </button>
+            </section>
+          ) : (
+            <form className="auth-form" onSubmit={submit}>
+              {mode === "signup" && (
+                <label>
+                  <span>نام و نام خانوادگی</span>
+                  <div className="field-wrap">
+                    <UserRound size={19} />
+                    <input value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="نام و نام خانوادگی" maxLength={70} required />
+                  </div>
+                </label>
+              )}
               <label>
-                <span>نام و نام خانوادگی</span>
-                <div className="field-wrap"><Sparkles size={18} /><input value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="مثلاً سابیفای مرداد" required /></div>
+                <span>ایمیل</span>
+                <div className="field-wrap">
+                  <Mail size={19} />
+                  <input type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="example@email.com" dir="ltr" required />
+                </div>
               </label>
-            )}
-            <label>
-              <span>ایمیل</span>
-              <div className="field-wrap"><Mail size={18} /><input type="email" inputMode="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" dir="ltr" required /></div>
-            </label>
-            <label>
-              <span>رمز عبور</span>
-              <div className="field-wrap">
-                <LockKeyhole size={18} />
-                <input type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="حداقل ۸ کاراکتر" dir="ltr" required />
-                <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "پنهان کردن رمز" : "نمایش رمز"}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
-              </div>
-            </label>
+              <label>
+                <span>رمز عبور</span>
+                <div className="field-wrap">
+                  <LockKeyhole size={19} />
+                  <input type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="حداقل ۸ کاراکتر" dir="ltr" required />
+                  <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "پنهان کردن رمز عبور" : "نمایش رمز عبور"} aria-pressed={showPassword}>
+                    {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                  </button>
+                </div>
+              </label>
+              {mode === "signup" && (
+                <label>
+                  <span>تکرار رمز عبور</span>
+                  <div className="field-wrap">
+                    <LockKeyhole size={19} />
+                    <input type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="تکرار رمز عبور" dir="ltr" required />
+                  </div>
+                </label>
+              )}
 
-            {message && <div className={`auth-message ${message.type}`} role="status" aria-live="polite">{message.text}</div>}
+              {message && <div className={`auth-message ${message.type}`} role="alert">{message.text}</div>}
 
-            <button className="auth-submit" disabled={loading || googleLoading} type="submit">
-              {loading ? "کمی صبر کن..." : mode === "login" ? "ورود به دارایی‌بان" : "ساخت حساب"}
-              {!loading && <ArrowLeft size={19} />}
-            </button>
-          </form>}
+              <button className="auth-submit" disabled={loading || googleLoading} type="submit">
+                <span>{loading ? "کمی صبر کن..." : mode === "login" ? "ورود به دارایی‌بان" : "ساخت حساب"}</span>
+                {!loading && <ArrowLeft size={20} />}
+              </button>
+            </form>
+          )}
 
-          <p className="auth-terms">با ساخت حساب، نگهداری امن و شخصی اطلاعات مالی خودت را می‌پذیری.</p>
+          <p className="auth-terms">با ورود یا ساخت حساب، نگهداری امن و شخصی اطلاعات مالی خودت را می‌پذیری.</p>
           {showMobilletTest && onTestMobillet && (
-            <button
-              className="secondary-button"
-              onClick={onTestMobillet}
-              style={{ width: "100%", marginTop: "0.85rem", justifyContent: "center" }}
-              type="button"
-            >
+            <button className="auth-test-btn" onClick={onTestMobillet} type="button">
               ورود آزمایشی (فقط تست موبایلت سامان)
             </button>
           )}
         </div>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

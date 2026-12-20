@@ -502,281 +502,253 @@ export function MobilletPanel({
   const selectedMonthName = jalaliMonths.find((m) => m.value === selectedMonth)?.label ?? "آذر";
 
   return (
-    <article className="panel lesson-card" style={{ marginTop: "1rem" }}>
-      <span><Landmark size={18} /></span>
-      <div style={{ width: "100%" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>اتصال به همراه بانک سامان — موبایلت (فقط‌خواندنی)</h2>
-          <span
-            className="pill"
-            style={{
-              background: status?.loggedIn
-                ? "rgba(16,185,129,0.16)"
-                : status?.state === "otp_required"
-                  ? "rgba(245,158,11,0.18)"
-                  : "rgba(148,163,184,0.18)",
-              color: status?.loggedIn ? "#10b981" : status?.state === "otp_required" ? "#f59e0b" : "inherit",
-            }}
-          >
-            {status?.loggedIn ? "متصل" : status?.state === "otp_required" ? "در انتظار کد پیامکی" : "فقط‌خواندنی و امن"}
-          </span>
+    <article className="panel mobillet-card">
+      <div className="mobillet-head">
+        <div className="mobillet-head-title">
+          <span className="mobillet-icon"><Landmark size={22} /></span>
+          <div>
+            <h2>اتصال به همراه بانک سامان — موبایلت (فقط‌خواندنی)</h2>
+            <p>
+              رمز عبورت ذخیره نمی‌شود، هیچ ابزار انتقال وجهی وجود ندارد و فقط موجودی زنده و گردش حساب با تایید پیامکی (OTP) خودت خوانده می‌شود.
+            </p>
+          </div>
         </div>
-        <p style={{ marginTop: "0.45rem" }}>
-          رمز عبورت ذخیره نمی‌شود، هیچ ابزار انتقال وجهی وجود ندارد و فقط موجودی زنده و گردش حساب با تایید پیامکی (OTP) خودت خوانده می‌شود.
-        </p>
+        <span
+          className={`mobillet-status-badge ${status?.loggedIn ? "connected" : status?.state === "otp_required" ? "otp" : ""}`}
+        >
+          {status?.loggedIn ? "متصل" : status?.state === "otp_required" ? "در انتظار کد پیامکی" : "فقط‌خواندنی و امن"}
+        </span>
+      </div>
 
-        {userId && (liveBalances.length > 0 || lastSyncEvent) && (
-          <div style={{ display: "grid", gap: "0.65rem", margin: "0.85rem 0", padding: "0.85rem", borderRadius: "12px", background: "rgba(148,163,184,0.1)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.88rem" }}>
-              <strong>موجودی ثبت‌شده و آخرین همگام‌سازی سامان</strong>
-              <span style={{ opacity: 0.8 }}>
-                {lastSyncEvent ? `آخرین اجرا: ${dateTime(lastSyncEvent.created_at)}` : "هنوز همگام‌سازی ثبت نشده"}
-              </span>
+      {userId && (liveBalances.length > 0 || lastSyncEvent) && (
+        <div className="mobillet-telemetry">
+          <div className="mobillet-telemetry-head">
+            <strong>موجودی ثبت‌شده و آخرین همگام‌سازی سامان</strong>
+            <span>
+              {lastSyncEvent ? `آخرین اجرا: ${dateTime(lastSyncEvent.created_at)}` : "هنوز همگام‌سازی ثبت نشده"}
+            </span>
+          </div>
+
+          {parsedCounts && (
+            <div className="mobillet-counts">
+              <span>ثبت جدید: {Number(parsedCounts.inserted ?? 0).toLocaleString("fa-IR")}</span>
+              <span>لینک به پیامک: {Number(parsedCounts.linked ?? 0).toLocaleString("fa-IR")}</span>
+              <span>تکراری ردشده: {Number(parsedCounts.skipped ?? 0).toLocaleString("fa-IR")}</span>
+              <span>مبهم: {Number(parsedCounts.ambiguous ?? 0).toLocaleString("fa-IR")}</span>
+              <span>موجودی آپدیت‌شده: {Number(parsedCounts.balancesUpdated ?? 0).toLocaleString("fa-IR")}</span>
             </div>
+          )}
 
-            {parsedCounts && (
-              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.82rem", opacity: 0.9 }}>
-                <span>ثبت جدید: {Number(parsedCounts.inserted ?? 0).toLocaleString("fa-IR")}</span>
-                <span>لینک به پیامک: {Number(parsedCounts.linked ?? 0).toLocaleString("fa-IR")}</span>
-                <span>تکراری ردشده: {Number(parsedCounts.skipped ?? 0).toLocaleString("fa-IR")}</span>
-                <span>مبهم: {Number(parsedCounts.ambiguous ?? 0).toLocaleString("fa-IR")}</span>
-                <span>موجودی آپدیت‌شده: {Number(parsedCounts.balancesUpdated ?? 0).toLocaleString("fa-IR")}</span>
-              </div>
-            )}
+          {liveBalances.length > 0 && (
+            <div className="mobillet-balance-chips">
+              {liveBalances.map((bal) => (
+                <div key={bal.id} className="mobillet-balance-chip">
+                  <strong>{money(tomanValue(bal.balance, bal.currency))} تومان</strong>
+                  <span>{bal.account_hint ? `حساب/کارت ${bal.account_hint}` : "بانک سامان"}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
-            {liveBalances.length > 0 && (
-              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-                {liveBalances.map((bal) => (
-                  <div key={bal.id} style={{ padding: "0.55rem 0.85rem", borderRadius: "10px", background: "rgba(16,185,129,0.14)", fontSize: "0.88rem" }}>
-                    <strong>{money(tomanValue(bal.balance, bal.currency))} تومان</strong>
-                    <span style={{ marginRight: "0.5rem", opacity: 0.85 }}>
-                      {bal.account_hint ? `حساب/کارت ${bal.account_hint}` : "بانک سامان"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+      {message && (
+        <div role="status" className={`mobillet-alert ${message.type}`}>
+          {message.text}
+        </div>
+      )}
 
-        {message && (
-          <div
-            role="status"
-            style={{
-              margin: "0.75rem 0",
-              padding: "0.7rem 0.9rem",
-              borderRadius: "10px",
-              fontSize: "0.9rem",
-              background: message.type === "success" ? "rgba(16,185,129,0.14)" : "rgba(239,68,68,0.14)",
-              color: message.type === "success" ? "#10b981" : "#f87171",
-            }}
-          >
-            {message.text}
-          </div>
-        )}
+      {!userId && (
+        <div className="mobillet-alert warn">
+          برای اتصال امن به موبایلت، ابتدا با حساب کاربری دارایی‌بان (گوگل یا ایمیل) وارد شو.
+        </div>
+      )}
 
-        {!userId && (
-          <div style={{ margin: "0.75rem 0", padding: "0.75rem 0.9rem", borderRadius: "10px", background: "rgba(245,158,11,0.12)", fontSize: "0.88rem" }}>
-            برای اتصال امن به موبایلت، ابتدا با حساب کاربری دارایی‌بان (گوگل یا ایمیل) وارد شو.
-          </div>
-        )}
-
-        {userId && webEnabled && (
-          status?.state === "otp_required" ? (
-            <form className="data-form" onSubmit={(event) => void handleOtp(event)} style={{ maxWidth: "400px", marginTop: "0.85rem" }}>
-              <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
-                <span>کد تایید پیامک‌شده از بانک سامان (OTP)</span>
-                <input
-                  dir="ltr"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="مثلاً 123456"
-                  value={otpCode}
-                  onChange={(event) => setOtpCode(event.target.value)}
-                  required
-                />
+      {userId && webEnabled && (
+        status?.state === "otp_required" ? (
+          <form className="mobillet-form" onSubmit={(event) => void handleOtp(event)}>
+            <label>
+              <span>کد تایید پیامک‌شده از بانک سامان (OTP)</span>
+              <input
+                dir="ltr"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="مثلاً 123456"
+                value={otpCode}
+                onChange={(event) => setOtpCode(event.target.value)}
+                required
+              />
+            </label>
+            <div className="mobillet-row">
+              <button className="primary-button small" disabled={busy} type="submit">
+                <ShieldCheck size={16} />
+                {busy ? "در حال بررسی..." : "تایید کد و اتصال"}
+              </button>
+              <button className="secondary-button small" disabled={busy} onClick={() => void handleResendOtp()} type="button">
+                ارسال مجدد کد
+              </button>
+              <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
+                انصراف
+              </button>
+            </div>
+          </form>
+        ) : status?.loggedIn ? (
+          <div className="mobillet-form">
+            {deposits.length > 0 && (
+              <label>
+                <span>حساب بانکی سامان</span>
+                <select value={selectedDeposit} onChange={(event) => setSelectedDeposit(event.target.value)}>
+                  {deposits.length > 1 && (
+                    <option value="__all__">
+                      همه حساب‌های سامان ({deposits.length.toLocaleString("fa-IR")} حساب — مجموع {money(Math.round(totalLiveDepositBalanceIrr / 10))} تومان)
+                    </option>
+                  )}
+                  {deposits.map((item) => (
+                    <option key={item.number} value={item.number}>
+                      {item.title || item.label || "سپرده سامان"} — {item.number}
+                      {typeof item.balance === "number" ? ` (${money(Math.round(item.balance / 10))} تومان)` : ""}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <button className="primary-button small" disabled={busy} type="submit">
-                  <ShieldCheck size={16} />
-                  {busy ? "در حال بررسی..." : "تایید کد و اتصال"}
-                </button>
-                <button className="secondary-button small" disabled={busy} onClick={() => void handleResendOtp()} type="button">
-                  ارسال مجدد کد
-                </button>
-                <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
-                  انصراف
-                </button>
+            )}
+
+            {(activeDepositBalanceIrr !== null || (selectedDeposit === "__all__" && deposits.length > 0)) && (
+              <div className="mobillet-balance-chip">
+                <span>موجودی زنده از موبایلت:</span>
+                <strong>
+                  {money(Math.round((activeDepositBalanceIrr ?? totalLiveDepositBalanceIrr) / 10))} تومان
+                </strong>
               </div>
-            </form>
-          ) : status?.loggedIn ? (
-            <div className="data-form" style={{ maxWidth: "560px", marginTop: "0.85rem" }}>
-              {deposits.length > 0 && (
-                <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
-                  <span>حساب بانکی سامان</span>
-                  <select value={selectedDeposit} onChange={(event) => setSelectedDeposit(event.target.value)}>
-                    {deposits.length > 1 && (
-                      <option value="__all__">
-                        همه حساب‌های سامان ({deposits.length.toLocaleString("fa-IR")} حساب — مجموع {money(Math.round(totalLiveDepositBalanceIrr / 10))} تومان)
-                      </option>
-                    )}
-                    {deposits.map((item) => (
-                      <option key={item.number} value={item.number}>
-                        {item.title || item.label || "سپرده سامان"} — {item.number}
-                        {typeof item.balance === "number" ? ` (${money(Math.round(item.balance / 10))} تومان)` : ""}
-                      </option>
+            )}
+
+            <div className="mobillet-row">
+              <select value={rangeMode} onChange={(event) => setRangeMode(event.target.value as "days30" | "month")}>
+                <option value="month">استخراج کامل یک ماه شمسی</option>
+                <option value="days30">۳۰ روز اخیر</option>
+              </select>
+              {rangeMode === "month" && (
+                <>
+                  <select value={selectedMonth} onChange={(event) => setSelectedMonth(Number(event.target.value))}>
+                    {jalaliMonths.map((m) => (
+                      <option key={m.value} value={m.value}>ماه {m.label}</option>
                     ))}
                   </select>
-                </label>
+                  <select value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}>
+                    {jalaliYears.map((y) => (
+                      <option key={y} value={y}>سال {y.toLocaleString("fa-IR")}</option>
+                    ))}
+                  </select>
+                </>
               )}
-
-              {(activeDepositBalanceIrr !== null || (selectedDeposit === "__all__" && deposits.length > 0)) && (
-                <div style={{ padding: "0.65rem 0.9rem", borderRadius: "10px", background: "rgba(16,185,129,0.14)", fontSize: "0.92rem" }}>
-                  موجودی زنده از موبایلت:{" "}
-                  <strong>
-                    {money(Math.round((activeDepositBalanceIrr ?? totalLiveDepositBalanceIrr) / 10))} تومان
-                  </strong>
-                </div>
-              )}
-
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <select value={rangeMode} onChange={(event) => setRangeMode(event.target.value as "days30" | "month")}>
-                  <option value="month">استخراج کامل یک ماه شمسی</option>
-                  <option value="days30">۳۰ روز اخیر</option>
-                </select>
-                {rangeMode === "month" && (
-                  <>
-                    <select value={selectedMonth} onChange={(event) => setSelectedMonth(Number(event.target.value))}>
-                      {jalaliMonths.map((m) => (
-                        <option key={m.value} value={m.value}>ماه {m.label}</option>
-                      ))}
-                    </select>
-                    <select value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}>
-                      {jalaliYears.map((y) => (
-                        <option key={y} value={y}>سال {y.toLocaleString("fa-IR")}</option>
-                      ))}
-                    </select>
-                  </>
-                )}
-              </div>
-
-              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <button className="primary-button small" disabled={busy} onClick={() => void handleSync()} type="button">
-                  <RefreshCw size={16} className={busy ? "spin" : ""} />
-                  {busy
-                    ? (progressText ?? "در حال دریافت و ثبت...")
-                    : rangeMode === "month"
-                      ? `همگام‌سازی کامل ${selectedMonthName} ${selectedYear.toLocaleString("fa-IR")} + موجودی زنده`
-                      : "همگام‌سازی ۳۰ روز اخیر + موجودی زنده"}
-                </button>
-                <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
-                  <LogOut size={16} />
-                  قطع اتصال
-                </button>
-              </div>
             </div>
-          ) : (
-            <form className="data-form" onSubmit={(event) => void handleLogin(event)} style={{ maxWidth: "400px", marginTop: "0.85rem" }}>
-              <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
-                <span>نام کاربری موبایلت سامان</span>
-                <input
-                  dir="ltr"
-                  autoComplete="username"
-                  placeholder="نام کاربری همراه بانک"
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  required
-                />
-              </label>
-              <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
-                <span>رمز عبور موبایلت</span>
-                <input
-                  dir="ltr"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="رمز عبور (ذخیره نمی‌شود)"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
-              </label>
+
+            <div className="mobillet-row">
+              <button className="primary-button small" disabled={busy} onClick={() => void handleSync()} type="button">
+                <RefreshCw size={16} className={busy ? "spin" : ""} />
+                {busy
+                  ? (progressText ?? "در حال دریافت و ثبت...")
+                  : rangeMode === "month"
+                    ? `همگام‌سازی کامل ${selectedMonthName} ${selectedYear.toLocaleString("fa-IR")} + موجودی زنده`
+                    : "همگام‌سازی ۳۰ روز اخیر + موجودی زنده"}
+              </button>
+              <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
+                <LogOut size={16} />
+                قطع اتصال
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="mobillet-form" onSubmit={(event) => void handleLogin(event)}>
+            <label>
+              <span>نام کاربری موبایلت سامان</span>
+              <input
+                dir="ltr"
+                autoComplete="username"
+                placeholder="نام کاربری همراه بانک"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              <span>رمز عبور موبایلت</span>
+              <input
+                dir="ltr"
+                type="password"
+                autoComplete="current-password"
+                placeholder="رمز عبور (ذخیره نمی‌شود)"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            <div className="mobillet-row">
               <button className="primary-button small" disabled={busy} type="submit">
                 <ShieldCheck size={16} />
                 {busy ? "در حال اتصال امن..." : "ورود فقط‌خواندنی به موبایلت سامان"}
               </button>
-            </form>
-          )
-        )}
-
-        {previewRows.length > 0 && (
-          <div style={{ display: "grid", gap: "0.5rem", marginTop: "1rem" }}>
-            <div style={{ fontSize: "0.85rem", opacity: 0.85 }}>
-              نمایش {Math.min(previewRows.length, 50).toLocaleString("fa-IR")} از {previewRows.length.toLocaleString("fa-IR")} تراکنش دریافت‌شده (همگی در بخش «تراکنش‌ها» ثبت شدند):
             </div>
-            {previewRows.slice(0, 50).map((row) => (
-              <div
-                key={row.external_ref}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "0.75rem",
-                  padding: "0.65rem 0.85rem",
-                  borderRadius: "10px",
-                  background: "rgba(148,163,184,0.12)",
-                  fontSize: "0.85rem",
-                }}
-              >
-                <div style={{ display: "grid", gap: "0.2rem" }}>
-                  <strong>{row.description || "بدون توضیح"}</strong>
-                  <span style={{ opacity: 0.78, fontSize: "0.78rem" }}>
-                    {[row.category, row.from_card || row.to_card, dateTime(row.transaction_time)].filter(Boolean).join(" • ")}
-                  </span>
-                </div>
-                <strong style={{ color: row.type === "deposit" ? "#10b981" : "#f87171", whiteSpace: "nowrap" }}>
-                  {row.type === "deposit" ? "+" : "−"}{Math.round(row.amount / 10).toLocaleString("fa-IR")} تومان
-                </strong>
-              </div>
-            ))}
-          </div>
-        )}
+          </form>
+        )
+      )}
 
-        {userId && (
-          <details style={{ marginTop: "1.1rem", opacity: 0.85, fontSize: "0.83rem" }}>
-            <summary style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
-              <Terminal size={14} />
-              تنظیمات پیشرفته همگام‌سازی خودکار پس‌زمینه (پل CLI / سرور)
-            </summary>
-            <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.65rem" }}>
-              <div className="endpoint-box">
-                <code dir="ltr">{syncCommand}</code>
-                <button
-                  onClick={() => {
-                    void navigator.clipboard.writeText(syncCommand);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  }}
-                  type="button"
-                >
-                  {copied ? <Check size={16} /> : <Copy size={16} />}
+      {previewRows.length > 0 && (
+        <div className="mobillet-preview-list">
+          <div className="mobillet-preview-title">
+            نمایش {Math.min(previewRows.length, 50).toLocaleString("fa-IR")} از {previewRows.length.toLocaleString("fa-IR")} تراکنش دریافت‌شده (همگی در بخش «تراکنش‌ها» ثبت شدند):
+          </div>
+          {previewRows.slice(0, 50).map((row) => (
+            <div key={row.external_ref} className="mobillet-preview-row">
+              <div>
+                <strong>{row.description || "بدون توضیح"}</strong>
+                <span>
+                  {[row.category, row.from_card || row.to_card, dateTime(row.transaction_time)].filter(Boolean).join(" • ")}
+                </span>
+              </div>
+              <strong className={row.type === "deposit" ? "pos" : "neg"} style={{ whiteSpace: "nowrap" }}>
+                <bdi dir="ltr">{row.type === "deposit" ? "+" : "−"}{Math.round(row.amount / 10).toLocaleString("fa-IR")}</bdi> تومان
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {userId && (
+        <details className="mobillet-cli-details">
+          <summary>
+            <Terminal size={15} />
+            تنظیمات پیشرفته همگام‌سازی خودکار پس‌زمینه (پل CLI / سرور)
+          </summary>
+          <div className="mobillet-cli-body">
+            <div className="endpoint-box">
+              <code dir="ltr">{syncCommand}</code>
+              <button
+                onClick={() => {
+                  void navigator.clipboard.writeText(syncCommand);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                }}
+                type="button"
+              >
+                {copied ? <Check size={16} /> : <Copy size={16} />}
+              </button>
+            </div>
+            {bridgeToken ? (
+              <div className="secret-box">
+                <div><small>توکن پل بانکی (فقط همین یک‌بار نمایش داده می‌شود)</small><code dir="ltr">{bridgeToken}</code></div>
+              </div>
+            ) : (
+              <div>
+                <button className="secondary-button small" disabled={busy} onClick={() => void createBridgeToken()} type="button">
+                  <ShieldCheck size={15} />
+                  ساخت توکن اختصاصی پل بانکی
                 </button>
               </div>
-              {bridgeToken ? (
-                <div className="secret-box">
-                  <div><small>توکن پل بانکی (فقط همین یک‌بار نمایش داده می‌شود)</small><code dir="ltr">{bridgeToken}</code></div>
-                </div>
-              ) : (
-                <div>
-                  <button className="secondary-button small" disabled={busy} onClick={() => void createBridgeToken()} type="button">
-                    <ShieldCheck size={15} />
-                    ساخت توکن اختصاصی پل بانکی
-                  </button>
-                </div>
-              )}
-            </div>
-          </details>
-        )}
-      </div>
+            )}
+          </div>
+        </details>
+      )}
     </article>
   );
 }

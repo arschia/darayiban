@@ -37,8 +37,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#5368f3" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c111d" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f6ff" },
+    { media: "(prefers-color-scheme: dark)", color: "#050b18" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -51,7 +51,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `try{const saved=localStorage.getItem("darayiban-theme");document.documentElement.dataset.theme=saved==="dark"||saved==="light"?saved:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}catch{}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `try{const saved=localStorage.getItem("darayiban-theme");document.documentElement.dataset.theme=saved==="dark"||saved==="light"?saved:"dark"}catch{}` }} />
         <script dangerouslySetInnerHTML={{ __html: bootWatchdogScript }} />
       </head>
       <body>
