@@ -55,6 +55,13 @@ const ActionSchema = z.discriminatedUnion("action", [
     days: z.number().int().min(1).max(365).optional(),
     fetchAll: z.boolean().default(false),
   }),
+  z.object({
+    action: z.literal("sync"),
+    depositNumber: z.string().min(1).max(64).optional(),
+    jalaliYear: z.number().int().min(1380).max(1500).optional(),
+    jalaliMonth: z.number().int().min(1).max(12).optional(),
+    days: z.number().int().min(1).max(365).optional(),
+  }),
   z.object({ action: z.literal("logout") }),
 ]);
 
@@ -291,6 +298,75 @@ export async function POST(request: NextRequest) {
         pagesFetched: result.pagesFetched,
         truncated: result.truncated,
         transactions: result.transactions,
+      });
+      setCookie(res, session);
+      return res;
+    }
+
+    if (input.action === "sync") {
+      let fromDate: number | undefined;
+      let toDate: number | undefined;
+      if (input.jalaliYear && input.jalaliMonth) {
+        ({ fromDate, toDate } = jalaliMonthToEpochRange(input.jalaliYear, input.jalaliMonth));
+      } else if (input.days) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        fromDate = nowSec - input.days * 86400;
+        toDate = nowSec;
+      }
+
+      const depositsResp = await mobilletRequest<{ deposits?: MobilletDeposit[] }>(session, "account/deposits");
+      const deposits = Array.isArray(depositsResp.deposits) ? depositsResp.deposits : [];
+      const targetDeposits = input.depositNumber
+        ? deposits.filter((dep) => dep.number === input.depositNumber)
+        : deposits.filter((dep) => Boolean(dep.number));
+
+      if (input.depositNumber && targetDeposits.length === 0) {
+        return NextResponse.json({ ok: false, error: "حساب انتخاب‌شده در موبایلت پیدا نشد." }, { status: 404 });
+      }
+
+      const reportedAt = new Date().toISOString();
+      const balances = deposits
+        .map((deposit) => extractMobilletBalance(deposit, reportedAt))
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      const collected: Awaited<ReturnType<typeof fetchMobilletTransactionsRange>>["transactions"] = [];
+      const seen = new Set<string>();
+      let totalPages = 0;
+      let truncated = false;
+
+      for (let i = 0; i < targetDeposits.length; i++) {
+        const deposit = targetDeposits[i];
+        if (!deposit.number) continue;
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1050));
+        const bal = extractMobilletBalance(deposit, reportedAt);
+        const result = await fetchMobilletTransactionsRange(session, {
+          depositNumber: deposit.number,
+          accountHint: bal?.account_hint,
+          fromDate,
+          toDate,
+          startPage: 0,
+          pageSize: 50,
+          maxPages: 15,
+          delayMs: 1050,
+        });
+        totalPages += result.pagesFetched;
+        if (result.truncated) truncated = true;
+        for (const tx of result.transactions) {
+          if (!seen.has(tx.external_ref)) {
+            seen.add(tx.external_ref);
+            collected.push(tx);
+          }
+        }
+      }
+
+      const res = NextResponse.json({
+        ok: true,
+        deposits,
+        balances,
+        count: collected.length,
+        pagesFetched: totalPages,
+        truncated,
+        transactions: collected,
       });
       setCookie(res, session);
       return res;

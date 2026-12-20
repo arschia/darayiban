@@ -112,7 +112,7 @@ export function redactSecrets(input: string): string {
   return String(input)
     .replace(/[\u0000-\u001f\u007f]/g, " ")
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
-    .replace(/(x-api-key|x-selfmali-token|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
+    .replace(/(x-api-key|x-selfmali-token|x-bridge-key|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
     .replace(/("(?:password|pin2|cvv2|accessToken|secret|ecPublicKey|publicKey)"\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"')
     .replace(/\bIR\d{24}\b/gi, "IR[REDACTED]")
     .replace(/\b\d{16}\b/g, "[CARD_REDACTED]");
@@ -243,7 +243,12 @@ export async function mobilletRequest<T = Record<string, unknown>>(
   }
 
   const baseUrl = options.baseUrl ?? getMobilletBaseUrl();
-  const baseOrigin = new URL(baseUrl).origin;
+  const parsedBase = new URL(baseUrl);
+  const baseOrigin = parsedBase.origin;
+  const isLocalHost = parsedBase.hostname === "localhost" || parsedBase.hostname === "127.0.0.1";
+  if (parsedBase.protocol !== "https:" && !isLocalHost) {
+    throw new MobilletError("آدرس گیت‌وی موبایلت باید با HTTPS امن تنظیم شود.", 503, "INSECURE_GATEWAY");
+  }
   const url = new URL(normalizedRoute, baseUrl);
   if (url.origin !== baseOrigin) {
     throw new MobilletError("invalid upstream route", 400);
@@ -270,6 +275,11 @@ export async function mobilletRequest<T = Record<string, unknown>>(
   };
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (auth && session.accessToken) headers.authorization = `Bearer ${session.accessToken}`;
+  const bridgeSecret = process.env.MOBILLET_BRIDGE_SECRET?.trim();
+  const defaultOrigin = new URL(DEFAULT_MOBILLET_BASE_URL).origin;
+  if (bridgeSecret && baseOrigin !== defaultOrigin) {
+    headers["x-bridge-key"] = bridgeSecret;
+  }
   const cookies = session.cookies ?? {};
   if (Object.keys(cookies).length) {
     headers.cookie = Object.entries(cookies)
@@ -499,10 +509,28 @@ export function normalizeMobilletTransaction(
         .digest("hex")
         .slice(0, 16)}`;
 
-  const desc = [raw.description, raw.title]
-    .map((part) => (typeof part === "string" ? part.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : ""))
-    .filter((part, idx, arr) => part.length > 0 && arr.indexOf(part) === idx)
-    .join(" — ");
+  const cleanPart = (value: unknown) =>
+    typeof value === "string"
+      ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()
+      : "";
+
+  const descParts: string[] = [];
+  const pushUnique = (part: string) => {
+    if (!part) return;
+    if (descParts.some((existing) => existing.includes(part))) return;
+    descParts.push(part);
+  };
+  pushUnique(cleanPart(raw.description));
+  pushUnique(cleanPart(raw.title));
+  const branchText = cleanPart(raw.branch);
+  if (branchText) pushUnique(`شعبه ${branchText}`);
+  const referral = cleanPart(raw.detail?.referralNumber);
+  if (referral) pushUnique(`پیگیری ${referral}`);
+  const paymentNum = cleanPart(raw.detail?.paymentNumber);
+  if (paymentNum) pushUnique(`شماره پرداخت ${paymentNum}`);
+
+  const desc = descParts.join(" — ").slice(0, 280);
+  const category = inferMobilletCategory(`${cleanPart(raw.title)} ${cleanPart(raw.description)}`);
 
   const cardOrDeposit = accountHint ?? depositNumber ?? null;
 
@@ -514,12 +542,24 @@ export function normalizeMobilletTransaction(
     from_card: type === "withdrawal" ? cardOrDeposit : null,
     to_card: type === "deposit" ? cardOrDeposit : null,
     transaction_time: transactionTime,
-    category: "سایر",
+    category,
     tags: ["موبایلت"],
     bank_name: "سامان",
     source: "import",
     external_ref: externalRef,
   };
+}
+
+export function inferMobilletCategory(text: string): string {
+  const value = normalizeDigits(text).replace(/ي/g, "ی").replace(/ك/g, "ک");
+  if (/حقوق|دستمزد/.test(value)) return "حقوق";
+  if (/قبض|قبوض|صورتحساب|مخابرات|شارژ|همراه اول|ایرانسل|رایتل|برق|گاز|آب/.test(value)) return "قبوض";
+  if (/سوپر\s*مارکت|رستوران|کافه|فست\s*فود|غذا|نانوایی|شیرینی|پروتئین|خواربار|اسنپ\s*فود/.test(value)) return "خوراک";
+  if (/اسنپ|تپسی|تاکسی|بنزین|سوخت|مترو|اتوبوس|هواپیما|قطار|بلیط|پارکینگ|عوارض/.test(value)) return "رفت‌وآمد";
+  if (/انتقال|کارت به کارت|دریافت از کارت|پایا|ساتنا|شبا/.test(value)) return "انتقال وجه";
+  if (/سینما|تئاتر|کنسرت|باشگاه|ورزش|تفریح|هتل|سفر/.test(value)) return "تفریح";
+  if (/خرید|فروشگاه|پایانه فروش|دیجی|داروخانه|پوشاک/.test(value)) return "خرید";
+  return "سایر";
 }
 
 export async function fetchMobilletTransactionsRange(

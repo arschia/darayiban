@@ -24,3 +24,4 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 });
 
 export const smsEndpoint = `${supabaseUrl}/functions/v1/ingest-sms`;
+export const bankSyncEndpoint = `${supabaseUrl}/functions/v1/ingest-bank-sync`;

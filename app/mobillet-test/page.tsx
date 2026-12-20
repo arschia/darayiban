@@ -5,7 +5,7 @@ import { MobilletTestClient } from "./mobillet-test-client";
 export const dynamic = "force-dynamic";
 
 export default function MobilletTestPage() {
-  if (!isMobilletWebEnabled()) {
+  if (process.env.NODE_ENV === "production" || !isMobilletWebEnabled()) {
     notFound();
   }
   return <MobilletTestClient />;

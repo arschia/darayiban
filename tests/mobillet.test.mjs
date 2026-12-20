@@ -246,5 +246,59 @@ test("normalizes Mobillet fixtures strictly using isWithdrawal, longDate, and ex
   assert.equal(new Date(azar.fromDate * 1000).toISOString(), "2026-11-21T20:30:00.000Z");
   assert.equal(new Date((azar.toDate + 1) * 1000).toISOString(), "2026-12-21T20:30:00.000Z");
 
+  // Category inference and rich details preservation
+  assert.equal(result.transactions[0].category, "قبوض");
+  assert.equal(result.transactions[1].category, "خوراک");
+  assert.equal(result.transactions[2].category, "انتقال وجه");
+  assert.match(result.transactions[0].description, /شعبه مرکزی/);
+
   assert.equal(normalizeDigits("۱۲۳۴٥٦"), "123456");
+});
+
+test("sends x-bridge-key only to HTTPS custom gateways, blocks plaintext remote gateways, and redacts header", async () => {
+  const prevSecret = process.env.MOBILLET_BRIDGE_SECRET;
+  process.env.MOBILLET_BRIDGE_SECRET = "super-secret-bridge-key-32-chars-min";
+  try {
+    const session = { ...createEmptySession(), accessToken: "tok" };
+
+    // Plaintext remote HTTP gateway must be rejected
+    await assert.rejects(
+      () =>
+        mobilletRequest(session, "account/deposits", {
+          baseUrl: "http://203.0.113.10/",
+          fetchImpl: async () => new Response("{}"),
+        }),
+      (err) => err?.code === "INSECURE_GATEWAY" && err?.status === 503,
+    );
+
+    // Custom HTTPS gateway receives x-bridge-key
+    let customHeaders = null;
+    await mobilletRequest(session, "account/deposits", {
+      baseUrl: "https://gateway.example.invalid/",
+      fetchImpl: async (_url, init) => {
+        customHeaders = init?.headers;
+        return new Response(JSON.stringify({ status: { code: 0 }, deposits: [] }), { status: 200 });
+      },
+    });
+    assert.equal(customHeaders["x-bridge-key"], "super-secret-bridge-key-32-chars-min");
+
+    // Default bank host must NEVER receive x-bridge-key
+    let bankHeaders = null;
+    await mobilletRequest(session, "account/deposits", {
+      baseUrl: "https://mobillet.sb24.com/",
+      fetchImpl: async (_url, init) => {
+        bankHeaders = init?.headers;
+        return new Response(JSON.stringify({ status: { code: 0 }, deposits: [] }), { status: 200 });
+      },
+    });
+    assert.equal(bankHeaders["x-bridge-key"], undefined);
+
+    assert.doesNotMatch(
+      redactSecrets("x-bridge-key: super-secret-bridge-key-32-chars-min"),
+      /super-secret-bridge-key/,
+    );
+  } finally {
+    if (prevSecret === undefined) delete process.env.MOBILLET_BRIDGE_SECRET;
+    else process.env.MOBILLET_BRIDGE_SECRET = prevSecret;
+  }
 });

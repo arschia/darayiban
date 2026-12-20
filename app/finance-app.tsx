@@ -331,7 +331,7 @@ function TransactionRow({
   return (
     <div className="transaction-row">
       <div className={`transaction-icon ${income ? "income" : "expense"}`}>{income ? <ArrowDownLeft size={19} /> : <CreditCard size={19} />}</div>
-      <div className="transaction-copy"><strong>{item.description || (income ? "واریز" : "برداشت")}</strong><span>{[item.bank_name, item.category, item.from_card].filter(Boolean).join(" • ") || "ثبت دستی"}</span>{item.tags?.length ? <div className="transaction-tags">{item.tags.map((tag) => <em key={tag}>#{tag}</em>)}</div> : null}</div>
+      <div className="transaction-copy"><strong>{item.description || (income ? "واریز" : "برداشت")}</strong><span>{[item.bank_name, item.category, item.from_card || item.to_card].filter(Boolean).join(" • ") || "ثبت دستی"}</span>{item.tags?.length ? <div className="transaction-tags">{item.tags.map((tag) => <em key={tag}>#{tag}</em>)}</div> : null}</div>
       <time>{dateTime(item.transaction_time)}</time>
       <div className={`transaction-amount ${income ? "income" : "expense"}`}><strong>{income ? "+" : "−"}{money(item.amount)}</strong><span>{currency}</span></div>
       {(onEdit || onTrash || onRestore || onDelete) && <div className="transaction-actions">{onEdit && <button type="button" onClick={() => onEdit(item)} aria-label="ویرایش تراکنش" title="ویرایش"><Pencil size={16} /></button>}{onTrash && <button className="danger" type="button" onClick={() => onTrash(item)} aria-label="انتقال به سطل زباله" title="انتقال به سطل زباله"><Trash2 size={16} /></button>}{onRestore && <button className="restore" type="button" onClick={() => onRestore(item)} aria-label="بازیابی تراکنش" title="بازیابی"><RotateCcw size={16} /></button>}{onDelete && <button className="danger" type="button" onClick={() => onDelete(item)} aria-label="حذف دائمی تراکنش" title="حذف دائمی"><Trash2 size={16} /></button>}</div>}
@@ -734,7 +734,7 @@ export function FinanceApp({ session }: { session: Session }) {
     if (!quiet) setLoading(true);
     const [profileResult, transactionsResult, trashResult, obligationsResult, assetsResult, budgetsResult, targetsResult, tokensResult, balancesResult, notificationPreferencesResult, notificationDeliveriesResult] = await Promise.all([
       supabase.from("profiles").select("id,full_name,base_currency,locale,timezone").eq("id", userId).maybeSingle(),
-      supabase.from("transactions").select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at").eq("user_id", userId).is("deleted_at", null).order("transaction_time", { ascending: false }).limit(250),
+      supabase.from("transactions").select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at").eq("user_id", userId).is("deleted_at", null).order("transaction_time", { ascending: false }).limit(500),
       supabase.from("transactions").select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at").eq("user_id", userId).not("deleted_at", "is", null).order("deleted_at", { ascending: false }).limit(100),
       supabase.from("obligations").select("id,kind,title,counterparty,original_amount,remaining_amount,currency,due_date,status,notes").eq("user_id", userId).order("due_date", { ascending: true, nullsFirst: false }),
       supabase.from("assets").select("id,asset_type,quantity,purchase_price,purchase_date,notes").eq("user_id", userId).order("created_at", { ascending: false }),
@@ -782,7 +782,7 @@ export function FinanceApp({ session }: { session: Session }) {
       running = true;
       try {
         const [rows, balances] = await Promise.all([
-          supabase.from("transactions").select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at").eq("user_id", userId).is("deleted_at", null).order("transaction_time", { ascending: false }).limit(250),
+          supabase.from("transactions").select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at").eq("user_id", userId).is("deleted_at", null).order("transaction_time", { ascending: false }).limit(500),
           supabase.from("bank_balances").select("id,bank_name,account_hint,balance,currency,reported_at,updated_at").eq("user_id", userId).order("updated_at", { ascending: false }),
         ]);
         if (!alive) return;
