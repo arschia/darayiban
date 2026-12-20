@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "android/app/src/main/assets/public/**",
     "next-env.d.ts",
+    "tools/mobillet-mcp/node_modules/**",
   ]),
 ]);
 

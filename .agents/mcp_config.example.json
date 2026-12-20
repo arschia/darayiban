@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "darayiban-mobillet": {
+      "command": "node",
+      "args": [
+        "C:/Users/Esi/.gemini/antigravity/scratch/darayiban/tools/mobillet-mcp/server.mjs"
+      ],
+      "env": {
+        "MOBILLET_MCP_FIXTURES": "0"
+      },
+      "autoApprove": []
+    }
+  }
+}

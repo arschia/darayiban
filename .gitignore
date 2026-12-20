@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/tools/mobillet-mcp/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -31,6 +32,7 @@ yarn-error.log*
 .env*
 !.env.example
 /.mobillet-capture/
+/.agents/mcp_config.json
 
 # vercel
 .vercel
