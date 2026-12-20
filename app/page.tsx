@@ -3,6 +3,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./auth-screen";
+import { BrandMark } from "./brand-mark";
 import { FinanceApp } from "./finance-app";
 import { MobilletPanel } from "./mobillet-panel";
 import { supabase } from "../lib/supabase";
@@ -10,7 +11,7 @@ import { supabase } from "../lib/supabase";
 function SplashScreen() {
   return (
     <main className="app-loading" dir="rtl">
-      <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
+      <BrandMark />
       <strong>دارایی‌بان</strong>
       <span>در حال آماده‌سازی فضای مالی...</span>
     </main>

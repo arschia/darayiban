@@ -8,10 +8,7 @@ import { isNativeAndroidApp } from "../lib/android-sms";
 import { completeNativeAuth, nativeAuthRedirectUrl } from "../lib/native-auth";
 import { supabase } from "../lib/supabase";
 import { getAuthRedirectUrl } from "../lib/site-url";
-
-function BrandMark() {
-  return <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>;
-}
+import { BrandMark } from "./brand-mark";
 
 function GoogleIcon() {
   return (

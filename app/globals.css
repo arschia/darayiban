@@ -118,41 +118,14 @@ option {
   }
 }
 
-/* Brand Mark (3-bar gradient square matching ChatGPT UI) */
+/* Brand Mark (Pure SVG matching ChatGPT UI logo.svg) */
 .brand-mark {
-  font-size: 2.35rem;
-  width: 1em;
-  height: 1em;
-  aspect-ratio: 1;
+  width: 2.4rem;
+  height: 2.4rem;
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 0.11em;
-  padding-bottom: 0.21em;
-  border-radius: 0.28em;
-  direction: ltr;
-  background: linear-gradient(166deg, #5095ff -20%, #394dfb 55%, #4235ea);
-  box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.34), 0 4px 20px rgba(48, 63, 249, 0.32);
-}
-
-.brand-mark span {
   display: block;
-  width: 0.145em;
-  background: #ffffff;
-  border-radius: 99px;
-}
-
-.brand-mark span:nth-child(1) {
-  height: 0.56em;
-}
-
-.brand-mark span:nth-child(2) {
-  height: 0.41em;
-}
-
-.brand-mark span:nth-child(3) {
-  height: 0.25em;
+  border-radius: 22.3%;
+  box-shadow: 0 4px 20px rgba(48, 63, 249, 0.32);
 }
 
 /* Loading Splash */
@@ -173,7 +146,8 @@ option {
 }
 
 .app-loading .brand-mark {
-  font-size: 3.6rem;
+  width: 3.6rem;
+  height: 3.6rem;
   animation: loading-pulse 1.5s ease-in-out infinite;
 }
 
@@ -399,7 +373,8 @@ option {
 }
 
 .auth-wordmark .brand-mark {
-  font-size: 3rem;
+  width: 3rem;
+  height: 3rem;
   box-shadow: 0 7px 26px rgba(12, 18, 144, 0.35);
 }
 
@@ -3621,7 +3596,8 @@ option {
 }
 
 .install-app-icon .brand-mark {
-  font-size: 4.1rem;
+  width: 4.1rem;
+  height: 4.1rem;
 }
 
 .install-hero > div:nth-child(2) {
@@ -4088,7 +4064,8 @@ option {
     margin-left: auto;
   }
   .mobile-brand .brand-mark {
-    font-size: 2.05rem;
+    width: 2.05rem;
+    height: 2.05rem;
   }
   .mobile-brand strong {
     font-size: 1.18rem;

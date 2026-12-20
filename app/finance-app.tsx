@@ -58,6 +58,7 @@ import { AndroidSmsStatus, isNativeAndroidApp, SmsBridge } from "../lib/android-
 import { base64UrlToUint8Array, VAPID_PUBLIC_KEY } from "../lib/push";
 import { NotificationView } from "./notification-view";
 import { AssistantView } from "./assistant-view";
+import { BrandMark } from "./brand-mark";
 import { MobilletPanel } from "./mobillet-panel";
 import {
   Asset,
@@ -144,10 +145,6 @@ const assetColors: Record<Asset["asset_type"], string> = {
   toman_cash: "#9867ff",
 };
 
-function BrandMark() {
-  return <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>;
-}
-
 function InsightWaveSvg({ idPrefix }: { idPrefix: string }) {
   return (
     <svg className="insight-wave" viewBox="0 0 600 90" preserveAspectRatio="none" aria-hidden="true">
@@ -203,7 +200,7 @@ function MetricSparkline({ index }: { index: number }) {
 function EmptyState({ icon, imageSrc, title, text, action }: { icon?: ReactNode; imageSrc?: string; title: string; text: string; action?: ReactNode }) {
   return (
     <div className="empty-state">
-      {imageSrc ? <Image className="empty-state-img" src={imageSrc} alt="" width={224} height={224} /> : icon ? <div className="empty-icon">{icon}</div> : null}
+      {imageSrc ? <Image className="empty-state-img" src={imageSrc} alt="" width={224} height={224} unoptimized /> : icon ? <div className="empty-icon">{icon}</div> : null}
       <strong>{title}</strong>
       <p>{text}</p>
       {action}
@@ -881,7 +878,7 @@ function TrashView({ transactions, currency, onRestore, onDelete }: { transactio
             {transactions.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onRestore={onRestore} onDelete={onDelete} />)}
           </div>
         ) : (
-          <EmptyState imageSrc="/bin.webp" title="سطل زباله خالی است" text="تراکنشی برای بازیابی یا حذف دائمی وجود ندارد." />
+          <EmptyState imageSrc="/bin-clean.webp" title="سطل زباله خالی است" text="تراکنشی برای بازیابی یا حذف دائمی وجود ندارد." />
         )}
       </article>
     </section>
