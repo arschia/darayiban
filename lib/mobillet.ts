@@ -361,7 +361,7 @@ export async function configureMobillet(session: MobilletSession, fetchImpl?: ty
 }
 
 function jalaliToGregorian(jy: number, jm: number, jd: number) {
-  let y = jy + 1595;
+  const y = jy + 1595;
   let days =
     -355668 +
     365 * y +

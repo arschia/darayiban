@@ -1,9 +1,10 @@
 "use client";
 
-import { Landmark, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import { Check, Copy, Landmark, LogOut, RefreshCw, ShieldCheck, Terminal } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { isNativeAndroidApp } from "../lib/android-sms";
+import { dateTime, money, persianMonthKey, tomanValue } from "./finance-types";
 
 type MobilletStatus = {
   loggedIn: boolean;
@@ -15,8 +16,9 @@ type MobilletStatus = {
 type Deposit = {
   number?: string;
   title?: string;
-  type?: string;
+  label?: string;
   balance?: number;
+  card?: { pan?: string; securePan?: string };
 };
 
 type SyncedTransaction = {
@@ -27,6 +29,37 @@ type SyncedTransaction = {
   transaction_time: string;
 };
 
+type BankBalanceRow = {
+  id: string;
+  bank_name: string;
+  account_hint: string;
+  balance: number | string;
+  currency: string;
+  reported_at: string;
+};
+
+type SyncEventRow = {
+  id: string;
+  status: string;
+  error_message: string | null;
+  created_at: string;
+};
+
+const jalaliMonths = [
+  { value: 1, label: "فروردین" },
+  { value: 2, label: "اردیبهشت" },
+  { value: 3, label: "خرداد" },
+  { value: 4, label: "تیر" },
+  { value: 5, label: "مرداد" },
+  { value: 6, label: "شهریور" },
+  { value: 7, label: "مهر" },
+  { value: 8, label: "آبان" },
+  { value: 9, label: "آذر" },
+  { value: 10, label: "دی" },
+  { value: 11, label: "بهمن" },
+  { value: 12, label: "اسفند" },
+];
+
 export function MobilletPanel({
   userId,
   onSynced,
@@ -36,13 +69,20 @@ export function MobilletPanel({
   onSynced: () => Promise<void>;
   testMode?: boolean;
 }) {
+  const [webEnabled, setWebEnabled] = useState(false);
   const [status, setStatus] = useState<MobilletStatus | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [selectedDeposit, setSelectedDeposit] = useState("");
+  const [rangeMode, setRangeMode] = useState<"days30" | "month">("month");
+  const [selectedMonth, setSelectedMonth] = useState(9);
   const [previewRows, setPreviewRows] = useState<SyncedTransaction[]>([]);
+  const [liveBalances, setLiveBalances] = useState<BankBalanceRow[]>([]);
+  const [lastSyncEvent, setLastSyncEvent] = useState<SyncEventRow | null>(null);
+  const [bridgeToken, setBridgeToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -52,12 +92,44 @@ export function MobilletPanel({
     return token ? { Authorization: `Bearer ${token}` } : {};
   }, []);
 
+  const loadSyncTelemetry = useCallback(async () => {
+    if (!userId) return;
+    const [balRes, evtRes] = await Promise.all([
+      supabase
+        .from("bank_balances")
+        .select("id,bank_name,account_hint,balance,currency,reported_at")
+        .eq("user_id", userId)
+        .eq("bank_name", "سامان")
+        .order("reported_at", { ascending: false }),
+      supabase
+        .from("ingest_events")
+        .select("id,status,error_message,created_at")
+        .eq("user_id", userId)
+        .eq("source", "bank_sync")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (!balRes.error && Array.isArray(balRes.data)) {
+      setLiveBalances(balRes.data as BankBalanceRow[]);
+    }
+    if (!evtRes.error && evtRes.data) {
+      setLastSyncEvent(evtRes.data as SyncEventRow);
+    }
+  }, [userId]);
+
   const loadStatus = useCallback(async () => {
+    await loadSyncTelemetry();
     try {
       const headers = await authHeaders();
       if (!headers.Authorization) return;
       const res = await fetch("/api/mobillet", { method: "GET", headers });
+      if (res.status === 404) {
+        setWebEnabled(false);
+        return;
+      }
       if (!res.ok) return;
+      setWebEnabled(true);
       const data = await res.json();
       setStatus(data);
       if (data.loggedIn) {
@@ -76,7 +148,7 @@ export function MobilletPanel({
     } catch {
       // Static Capacitor builds do not host /api/mobillet.
     }
-  }, [authHeaders]);
+  }, [authHeaders, loadSyncTelemetry]);
 
   useEffect(() => {
     if (isNativeAndroidApp()) return;
@@ -87,6 +159,10 @@ export function MobilletPanel({
   }, [loadStatus]);
 
   if (isNativeAndroidApp()) return null;
+
+  const currentPersianYear = Number(persianMonthKey(new Date()).split("-")[0]) || 1405;
+  const activeDeposit = deposits.find((item) => item.number === selectedDeposit);
+  const activeDepositBalanceIrr = typeof activeDeposit?.balance === "number" ? activeDeposit.balance : null;
 
   async function callApi(payload: Record<string, unknown>) {
     const headers = await authHeaders();
@@ -103,6 +179,29 @@ export function MobilletPanel({
       throw new Error(typeof data.error === "string" ? data.error : "درخواست انجام نشد.");
     }
     return data;
+  }
+
+  async function createBridgeToken() {
+    if (!userId) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      const token = `db_sync_${Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      const tokenHash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const { error } = await supabase
+        .from("automation_tokens")
+        .insert({ user_id: userId, label: "Mobillet Bridge", token_hash: tokenHash });
+      if (error) throw new Error("ساخت توکن پل بانکی انجام نشد.");
+      setBridgeToken(token);
+      setMessage({ type: "success", text: "توکن اختصاصی پل بانکی ساخته شد؛ همین یک‌بار نمایش داده می‌شود." });
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "خطا در ساخت توکن." });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleLogin(event: FormEvent) {
@@ -133,7 +232,7 @@ export function MobilletPanel({
     try {
       await callApi({ action: "otp", code: otpCode });
       setOtpCode("");
-      setMessage({ type: "success", text: "دستگاه تایید شد. حالا می‌توانی تراکنش‌ها را همگام‌سازی کنی." });
+      setMessage({ type: "success", text: "دستگاه تایید شد. حالا می‌توانی تراکنش‌ها و موجودی را همگام‌سازی کنی." });
       await loadStatus();
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "کد تایید رد شد." });
@@ -150,23 +249,28 @@ export function MobilletPanel({
     setBusy(true);
     setMessage(null);
     try {
+      const panDigits = (activeDeposit?.card?.pan ?? activeDeposit?.card?.securePan ?? "").replace(/\D/g, "");
+      const accountHint = panDigits.length >= 4 ? panDigits.slice(-4) : selectedDeposit;
       const data = await callApi({
         action: "transactions",
         depositNumber: selectedDeposit,
-        page: 0,
+        accountHint,
         size: 50,
+        fetchAll: true,
+        ...(rangeMode === "month"
+          ? { jalaliYear: currentPersianYear, jalaliMonth: selectedMonth }
+          : { days: 30 }),
       });
       const rows = (Array.isArray(data.transactions) ? data.transactions : []) as SyncedTransaction[];
+      setPreviewRows(rows);
       if (!rows.length) {
-        setPreviewRows([]);
-        setMessage({ type: "success", text: "تراکنش جدیدی برای این حساب برگردانده نشد." });
+        setMessage({ type: "success", text: "در این بازه تراکنش جدیدی پیدا نشد." });
         return;
       }
       if (testMode || !userId) {
-        setPreviewRows(rows);
         setMessage({
           type: "success",
-          text: `${rows.length.toLocaleString("fa-IR")} تراکنش خوانده شد (حالت تست: فقط نمایش، بدون ذخیره در دیتابیس).`,
+          text: `${rows.length.toLocaleString("fa-IR")} تراکنش خوانده شد (حالت تست: بدون ذخیره در دیتابیس).`,
         });
         return;
       }
@@ -176,11 +280,14 @@ export function MobilletPanel({
           rows.map((row) => ({ ...row, user_id: userId })),
           { onConflict: "user_id,external_ref", ignoreDuplicates: true },
         );
-      if (error) throw new Error("ذخیره تراکنش‌ها در دیتابیس انجام نشد.");
+      if (error) {
+        throw new Error("ذخیره در دیتابیس انجام نشد. مطمئن شو مایگریشن ایندکس (D1) روی Supabase اجرا شده باشد.");
+      }
       await onSynced();
+      await loadSyncTelemetry();
       setMessage({
         type: "success",
-        text: `${rows.length.toLocaleString("fa-IR")} تراکنش از موبایلت بررسی و بدون تکرار همگام‌سازی شد.`,
+        text: `${rows.length.toLocaleString("fa-IR")} تراکنش با موفقیت بررسی و بدون تکرار همگام‌سازی شد.`,
       });
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "همگام‌سازی انجام نشد." });
@@ -206,15 +313,91 @@ export function MobilletPanel({
     }
   }
 
+  let parsedCounts: Record<string, number> | null = null;
+  if (lastSyncEvent?.status === "parsed" && lastSyncEvent.error_message) {
+    try {
+      parsedCounts = JSON.parse(lastSyncEvent.error_message) as Record<string, number>;
+    } catch {
+      parsedCounts = null;
+    }
+  }
+
+  const syncCommand = `npm run bridge:mobillet -- sync --month ${currentPersianYear}/${String(selectedMonth).padStart(2, "0")}`;
+
   return (
     <article className="panel lesson-card" style={{ marginTop: "1rem" }}>
       <span><Landmark size={18} /></span>
       <div style={{ width: "100%" }}>
-        <h2>اتصال موبایلت سامان (فقط‌خواندنی)</h2>
+        <h2>اتصال خودکار همراه بانک سامان (فقط‌خواندنی)</h2>
         <p>
-          فقط برای خواندن لیست حساب‌ها و تراکنش‌ها است؛ هیچ ابزار انتقال وجهی وجود ندارد و رمز عبور ذخیره نمی‌شود.
-          {status && !status.proxyConfigured ? " در محیط Vercel، اگر بانک اتصال مستقیم را محدود کند، آدرس پل ایرانی را در MOBILLET_BASE_URL تنظیم کن." : ""}
+          تمام درخواست‌ها فقط‌خواندنی هستند و هیچ ابزار انتقال وجهی وجود ندارد. برای اتصال از روی سیستم شخصی با IP ایران از پل محلی استفاده کن.
         </p>
+
+        {userId && (
+          <div style={{ display: "grid", gap: "0.65rem", margin: "0.85rem 0", padding: "0.85rem", borderRadius: "12px", background: "rgba(148,163,184,0.1)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.88rem" }}>
+              <strong>وضعیت همگام‌سازی و موجودی زنده سامان</strong>
+              <span style={{ opacity: 0.8 }}>
+                {lastSyncEvent ? `آخرین اجرا: ${dateTime(lastSyncEvent.created_at)}` : "هنوز همگام‌سازی ثبت نشده"}
+              </span>
+            </div>
+
+            {parsedCounts && (
+              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", fontSize: "0.82rem", opacity: 0.9 }}>
+                <span>ثبت جدید: {Number(parsedCounts.inserted ?? 0).toLocaleString("fa-IR")}</span>
+                <span>لینک به پیامک: {Number(parsedCounts.linked ?? 0).toLocaleString("fa-IR")}</span>
+                <span>تکراری ردشده: {Number(parsedCounts.skipped ?? 0).toLocaleString("fa-IR")}</span>
+                <span>مبهم: {Number(parsedCounts.ambiguous ?? 0).toLocaleString("fa-IR")}</span>
+                <span>موجودی آپدیت‌شده: {Number(parsedCounts.balancesUpdated ?? 0).toLocaleString("fa-IR")}</span>
+              </div>
+            )}
+
+            {liveBalances.length > 0 && (
+              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                {liveBalances.map((bal) => (
+                  <div key={bal.id} style={{ padding: "0.5rem 0.75rem", borderRadius: "10px", background: "rgba(16,185,129,0.12)", fontSize: "0.85rem" }}>
+                    <strong>{money(tomanValue(bal.balance, bal.currency))} تومان</strong>
+                    <span style={{ marginRight: "0.5rem", opacity: 0.8 }}>
+                      {bal.account_hint ? `حساب/کارت ${bal.account_hint}` : "بانک سامان"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: "grid", gap: "0.45rem", fontSize: "0.83rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", opacity: 0.9 }}>
+                <Terminal size={15} />
+                <span>دستور اجرای پل محلی روی کامپیوتر ایران (مثلاً برای ماه آذر):</span>
+              </div>
+              <div className="endpoint-box">
+                <code dir="ltr">{syncCommand}</code>
+                <button
+                  onClick={() => {
+                    void navigator.clipboard.writeText(syncCommand);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  }}
+                  type="button"
+                >
+                  {copied ? <Check size={16} /> : <Copy size={16} />}
+                </button>
+              </div>
+              {bridgeToken ? (
+                <div className="secret-box">
+                  <div><small>توکن پل بانکی (فقط همین یک‌بار نمایش داده می‌شود)</small><code dir="ltr">{bridgeToken}</code></div>
+                </div>
+              ) : (
+                <div>
+                  <button className="secondary-button small" disabled={busy} onClick={() => void createBridgeToken()} type="button">
+                    <ShieldCheck size={15} />
+                    ساخت توکن اختصاصی پل بانکی
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {message && (
           <div
@@ -232,77 +415,107 @@ export function MobilletPanel({
           </div>
         )}
 
-        {status?.state === "otp_required" ? (
-          <form className="data-form" onSubmit={(event) => void handleOtp(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
-            <input
-              dir="ltr"
-              inputMode="numeric"
-              placeholder="کد پیامکی تایید دستگاه"
-              value={otpCode}
-              onChange={(event) => setOtpCode(event.target.value)}
-              required
-            />
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        {!userId && (
+          <div style={{ margin: "0.75rem 0", padding: "0.75rem 0.9rem", borderRadius: "10px", background: "rgba(245,158,11,0.12)", fontSize: "0.88rem" }}>
+            برای حفظ امنیت و رمزنگاری کوکی نشست، مسیر وب نیازمند ورود به حساب دارایی‌بان (ایمیل یا گوگل) و تنظیم <code>MOBILLET_COOKIE_SECRET</code> است.
+            همچنین می‌توانید بدون نیاز به وب، مستقیم در سیستم خودتان با <code>npm run bridge:mobillet -- login</code> متصل شوید.
+          </div>
+        )}
+
+        {webEnabled && (
+          status?.state === "otp_required" ? (
+            <form className="data-form" onSubmit={(event) => void handleOtp(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
+              <input
+                dir="ltr"
+                inputMode="numeric"
+                placeholder="کد پیامکی تایید دستگاه"
+                value={otpCode}
+                onChange={(event) => setOtpCode(event.target.value)}
+                required
+              />
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button className="primary-button small" disabled={busy} type="submit">
+                  <ShieldCheck size={16} />
+                  {busy ? "در حال بررسی..." : "تایید کد OTP"}
+                </button>
+                <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
+                  انصراف
+                </button>
+              </div>
+            </form>
+          ) : status?.loggedIn ? (
+            <div className="data-form" style={{ maxWidth: "520px", marginTop: "0.75rem" }}>
+              {deposits.length > 0 && (
+                <select value={selectedDeposit} onChange={(event) => setSelectedDeposit(event.target.value)}>
+                  {deposits.map((item) => (
+                    <option key={item.number} value={item.number}>
+                      {item.title ? `${item.title} — ` : ""}{item.number}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeDepositBalanceIrr !== null && (
+                <div style={{ padding: "0.6rem 0.85rem", borderRadius: "10px", background: "rgba(16,185,129,0.12)", fontSize: "0.9rem" }}>
+                  موجودی زنده سپرده: <strong>{money(Math.round(activeDepositBalanceIrr / 10))} تومان</strong>
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <select value={rangeMode} onChange={(event) => setRangeMode(event.target.value as "days30" | "month")}>
+                  <option value="month">استخراج کامل یک ماه شمسی</option>
+                  <option value="days30">۳۰ روز اخیر</option>
+                </select>
+                {rangeMode === "month" && (
+                  <select value={selectedMonth} onChange={(event) => setSelectedMonth(Number(event.target.value))}>
+                    {jalaliMonths.map((m) => (
+                      <option key={m.value} value={m.value}>ماه {m.label} {currentPersianYear.toLocaleString("fa-IR")}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button className="primary-button small" disabled={busy || !selectedDeposit} onClick={() => void handleSync()} type="button">
+                  <RefreshCw size={16} />
+                  {busy ? "در حال دریافت..." : "دریافت و همگام‌سازی تراکنش‌ها"}
+                </button>
+                <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
+                  <LogOut size={16} />
+                  قطع اتصال
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form className="data-form" onSubmit={(event) => void handleLogin(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
+              <input
+                dir="ltr"
+                autoComplete="username"
+                placeholder="نام کاربری موبایلت"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+              />
+              <input
+                dir="ltr"
+                type="password"
+                autoComplete="current-password"
+                placeholder="رمز عبور موبایلت"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
               <button className="primary-button small" disabled={busy} type="submit">
                 <ShieldCheck size={16} />
-                {busy ? "در حال بررسی..." : "تایید کد OTP"}
+                {busy ? "در حال اتصال..." : "ورود فقط‌خواندنی به موبایلت (توسعه)"}
               </button>
-              <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
-                انصراف
-              </button>
-            </div>
-          </form>
-        ) : status?.loggedIn ? (
-          <div className="data-form" style={{ maxWidth: "460px", marginTop: "0.75rem" }}>
-            {deposits.length > 0 && (
-              <select value={selectedDeposit} onChange={(event) => setSelectedDeposit(event.target.value)}>
-                {deposits.map((item) => (
-                  <option key={item.number} value={item.number}>
-                    {item.title ? `${item.title} — ` : ""}{item.number}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button className="primary-button small" disabled={busy || !selectedDeposit} onClick={() => void handleSync()} type="button">
-                <RefreshCw size={16} />
-                {busy ? "در حال همگام‌سازی..." : "همگام‌سازی ۵۰ تراکنش اخیر"}
-              </button>
-              <button className="secondary-button small" disabled={busy} onClick={() => void handleLogout()} type="button">
-                <LogOut size={16} />
-                قطع اتصال
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form className="data-form" onSubmit={(event) => void handleLogin(event)} style={{ maxWidth: "360px", marginTop: "0.75rem" }}>
-            <input
-              dir="ltr"
-              autoComplete="username"
-              placeholder="نام کاربری موبایلت"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              required
-            />
-            <input
-              dir="ltr"
-              type="password"
-              autoComplete="current-password"
-              placeholder="رمز عبور موبایلت"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-            <button className="primary-button small" disabled={busy} type="submit">
-              <ShieldCheck size={16} />
-              {busy ? "در حال اتصال..." : "ورود فقط‌خواندنی به موبایلت"}
-            </button>
-          </form>
+            </form>
+          )
         )}
 
         {previewRows.length > 0 && (
           <div style={{ display: "grid", gap: "0.5rem", marginTop: "1rem" }}>
-            {previewRows.slice(0, 20).map((row) => (
+            {previewRows.slice(0, 30).map((row) => (
               <div
                 key={row.external_ref}
                 style={{
