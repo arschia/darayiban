@@ -2,6 +2,12 @@ import { normalizeDigits, detectBank, parseMessage } from "./parser.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { notifyOnce } from "../_shared/push.ts";
+import { sha256Hex, verifyAutomationToken } from "../_shared/tokens.ts";
+import {
+  MATCH_WINDOW_MS,
+  findMatchingBankImportForSms,
+  type ExistingTransactionCandidate,
+} from "../_shared/reconciliation.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -20,16 +26,6 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...cors, "Content-Type": "application/json; charset=utf-8" },
   });
-}
-
-async function sha256Hex(value: string) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value),
-  );
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 function localDateInTehran(value: string) {
@@ -97,19 +93,15 @@ export async function handler(request: Request): Promise<Response> {
   }
 
   try {
-    const rawToken = request.headers.get("x-selfmali-token")?.trim();
-    if (!rawToken) return json({ ok: false, error: "missing_token" }, 401);
-
-    const tokenHash = await sha256Hex(rawToken);
-    const { data: tokenRow, error: tokenError } = await db
-      .from("automation_tokens")
-      .select("id,user_id")
-      .eq("token_hash", tokenHash)
-      .is("revoked_at", null)
-      .maybeSingle();
-    if (tokenError || !tokenRow) {
-      return json({ ok: false, error: "invalid_token" }, 401);
+    const tokenCheck = await verifyAutomationToken(
+      db,
+      request.headers.get("x-selfmali-token"),
+      "sms",
+    );
+    if (!tokenCheck.ok) {
+      return json({ ok: false, error: tokenCheck.error }, tokenCheck.status);
     }
+    const tokenRow = tokenCheck.token;
 
     const body = await request.json().catch(() => ({}));
     // Validate the phone's saved connection without inventing a transaction.
@@ -137,6 +129,57 @@ export async function handler(request: Request): Promise<Response> {
         error_message: parsed.reason,
       });
       return json({ ok: true, ignored: true, reason: parsed.reason });
+    }
+
+    if (Deno.env.get("ENABLE_BANK_IMPORT_SMS_DEDUPE") === "1") {
+      const txMs = Date.parse(parsed.transactionTime);
+      const minIso = new Date(txMs - MATCH_WINDOW_MS).toISOString();
+      const maxIso = new Date(txMs + MATCH_WINDOW_MS).toISOString();
+      const { data: candidates } = await db
+        .from("transactions")
+        .select("id,type,amount,bank_name,transaction_time,external_ref,deleted_at")
+        .eq("user_id", tokenRow.user_id)
+        .is("deleted_at", null)
+        .like("external_ref", "mobillet:%")
+        .gte("transaction_time", minIso)
+        .lte("transaction_time", maxIso);
+
+      const dedupe = findMatchingBankImportForSms(
+        {
+          type: parsed.type,
+          amount: parsed.amount,
+          bank_name: parsed.bankName,
+          transaction_time: parsed.transactionTime,
+        },
+        (candidates ?? []) as ExistingTransactionCandidate[],
+      );
+      if (dedupe.matchId) {
+        await db.from("ingest_events").insert({
+          user_id: tokenRow.user_id,
+          source: "iphone_shortcut",
+          status: "ignored",
+          bank_name: parsed.bankName,
+          transaction_id: dedupe.matchId,
+          error_message: "duplicate_bank_import",
+        });
+        if (parsed.balance !== null) {
+          await db.rpc("record_bank_balance", {
+            p_user_id: tokenRow.user_id,
+            p_bank_name: parsed.bankName,
+            p_account_hint: parsed.fromCard ?? parsed.toCard ?? "",
+            p_balance: parsed.balance,
+            p_currency: "IRR",
+            p_reported_at: parsed.transactionTime,
+            p_transaction_id: dedupe.matchId,
+          });
+        }
+        return json({
+          ok: true,
+          ignored: true,
+          reason: "duplicate_bank_import",
+          transaction_id: dedupe.matchId,
+        });
+      }
     }
 
     const transaction = {
