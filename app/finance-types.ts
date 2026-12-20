@@ -167,7 +167,7 @@ const latinDigits = (value: string) => value
   .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
   .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
 
-function persianParts(value: Date, timeZone = "Asia/Tehran") {
+export function persianParts(value: Date, timeZone = "Asia/Tehran") {
   const parts = new Intl.DateTimeFormat("en-u-ca-persian", {
     year: "numeric",
     month: "2-digit",
@@ -179,6 +179,11 @@ function persianParts(value: Date, timeZone = "Asia/Tehran") {
     month: Number(parts.find((part) => part.type === "month")?.value),
     day: Number(parts.find((part) => part.type === "day")?.value),
   };
+}
+
+export function persianDayKey(date: Date) {
+  const { year, month, day } = persianParts(date);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 export function persianDateInput(value: string | Date) {

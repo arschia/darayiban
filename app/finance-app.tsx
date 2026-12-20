@@ -81,14 +81,16 @@ import {
   parsePersianDateTimeInput,
   persianDateInput,
   persianDateTimeInput,
+  persianDayKey,
   persianMonthRange,
   persianMonthKey,
+  persianParts,
   rialValue,
   shortDate,
   tomanValue,
 } from "./finance-types";
 
-type ModalKind = "transaction" | "obligation" | "asset" | "budget" | "bank-balance" | "password" | null;
+type ModalKind = "transaction" | "obligation" | "asset" | "budget" | "bank-balance" | "delete-bank-balance" | "password" | null;
 
 const navItems: Array<{ id: ViewId; label: string; icon: typeof House }> = [
   { id: "dashboard", label: "خانه", icon: House },
@@ -236,11 +238,42 @@ function shiftPersianMonth(year: number, month: number, delta: number) {
 }
 
 function CashflowChart({ transactions }: { transactions: Transaction[] }) {
-  const [range, setRange] = useState<3 | 6 | 12>(6);
+  const [range, setRange] = useState<"month" | 3 | 6 | 12>(6);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [hoverSeries, setHoverSeries] = useState<0 | 1>(0);
 
   const buckets = useMemo(() => {
+    if (range === "month") {
+      const today = persianParts(new Date());
+      const curYear = today.year || 1405;
+      const curMonth = today.month || 9;
+      const daysCount = Math.max(1, today.day || 1);
+      const monthPrefix = `${curYear}-${String(curMonth).padStart(2, "0")}-`;
+      const byDay = new Map<string, { income: number; expense: number }>();
+      for (const tx of transactions) {
+        const key = persianDayKey(new Date(tx.transaction_time));
+        if (!key.startsWith(monthPrefix)) continue;
+        const entry = byDay.get(key) ?? { income: 0, expense: 0 };
+        if (tx.type === "deposit") entry.income += numberValue(tx.amount);
+        else entry.expense += numberValue(tx.amount);
+        byDay.set(key, entry);
+      }
+      const monthLabel = persianMonthNames[curMonth - 1] ?? "";
+      return Array.from({ length: daysCount }, (_, idx) => {
+        const day = idx + 1;
+        const key = `${monthPrefix}${String(day).padStart(2, "0")}`;
+        const totals = byDay.get(key) ?? { income: 0, expense: 0 };
+        const faDay = day.toLocaleString("fa-IR");
+        return {
+          key,
+          shortLabel: faDay,
+          label: `${faDay} ${monthLabel}`,
+          income: totals.income,
+          expense: totals.expense,
+        };
+      });
+    }
+
     const [curYear, curMonth] = persianMonthKey(new Date()).split("-").map(Number);
     const byMonth = new Map<string, { income: number; expense: number }>();
     for (const tx of transactions) {
@@ -253,7 +286,7 @@ function CashflowChart({ transactions }: { transactions: Transaction[] }) {
     return Array.from({ length: range }, (_, idx) => {
       const m = shiftPersianMonth(curYear || 1405, curMonth || 9, -(range - 1 - idx));
       const totals = byMonth.get(m.key) ?? { income: 0, expense: 0 };
-      return { key: m.key, label: m.label, income: totals.income, expense: totals.expense };
+      return { key: m.key, shortLabel: m.label, label: m.label, income: totals.income, expense: totals.expense };
     });
   }, [transactions, range]);
 
@@ -323,15 +356,17 @@ function CashflowChart({ transactions }: { transactions: Transaction[] }) {
           <label className="range-select-wrap">
             <select
               aria-label="بازه نمودار"
-              value={range}
+              value={String(range)}
               onChange={(event) => {
-                setRange(Number(event.target.value) as 3 | 6 | 12);
+                const val = event.target.value;
+                setRange(val === "month" ? "month" : (Number(val) as 3 | 6 | 12));
                 setHoverIndex(null);
               }}
             >
-              <option value={3}>۳ ماه اخیر</option>
-              <option value={6}>۶ ماه اخیر</option>
-              <option value={12}>۱۲ ماه اخیر</option>
+              <option value="month">این ماه</option>
+              <option value="3">۳ ماه اخیر</option>
+              <option value="6">۶ ماه اخیر</option>
+              <option value="12">۱۲ ماه اخیر</option>
             </select>
             <ChevronDown size={15} />
           </label>
@@ -383,13 +418,17 @@ function CashflowChart({ transactions }: { transactions: Transaction[] }) {
           );
         })}
 
-        {buckets.map((bucket, idx) => (
-          (range < 12 || idx % 2 === 0 || idx === count - 1) ? (
+        {buckets.map((bucket, idx) => {
+          const step = range === "month" ? Math.max(1, Math.ceil(count / 6)) : range === 12 ? 2 : 1;
+          const showLabel = range === "month"
+            ? count <= 7 || idx === 0 || idx === count - 1 || (idx % step === 0 && count - 1 - idx >= Math.ceil(step / 2))
+            : range < 12 || idx % 2 === 0 || idx === count - 1;
+          return showLabel ? (
             <span key={bucket.key} className="chart-month-label" style={{ left: `${xPos(idx)}%` }}>
-              {bucket.label}
+              {bucket.shortLabel}
             </span>
-          ) : null
-        ))}
+          ) : null;
+        })}
 
         <div className="chart-marker" style={{ left: `${activeX}%`, top: `${topY}%` }} />
         <span className="chart-point" style={{ left: `${activeX}%`, top: `${activeIncomeY}%`, background: "var(--green)" }} />
@@ -421,6 +460,7 @@ function DashboardView({
   openView,
   editTransaction,
   editBankBalance,
+  deleteBankBalance,
   trashTransaction,
   onRefresh,
   refreshing,
@@ -438,6 +478,7 @@ function DashboardView({
   openView: (view: ViewId) => void;
   editTransaction: (transaction: Transaction) => void;
   editBankBalance: (balance: BankBalance) => void;
+  deleteBankBalance: (balance: BankBalance) => void;
   trashTransaction: (transaction: Transaction) => void;
   onRefresh: () => void;
   refreshing: boolean;
@@ -659,9 +700,19 @@ function DashboardView({
                 </strong>
                 <div className="bank-balance-footer">
                   {item.account_hint ? <em>حساب {item.account_hint}</em> : <em>حساب بانکی</em>}
-                  <button type="button" onClick={() => editBankBalance(item)} aria-label={`ویرایش موجودی بانک ${item.bank_name}`}>
-                    <Pencil size={13} /> ویرایش موجودی
-                  </button>
+                  <div className="bank-balance-actions">
+                    <button type="button" onClick={() => editBankBalance(item)} aria-label={`ویرایش موجودی بانک ${item.bank_name}`}>
+                      <Pencil size={13} /> ویرایش
+                    </button>
+                    <button
+                      type="button"
+                      className="bank-balance-delete-btn"
+                      onClick={() => deleteBankBalance(item)}
+                      aria-label={`حذف حساب بانک ${item.bank_name}`}
+                    >
+                      <Trash2 size={13} /> حذف
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
@@ -1682,6 +1733,33 @@ export function FinanceApp({ session }: { session: Session }) {
     setModal("bank-balance");
   }
 
+  function requestDeleteBankBalance(balance: BankBalance) {
+    setEditingBankBalance(balance);
+    setModal("delete-bank-balance");
+  }
+
+  async function confirmDeleteBankBalance() {
+    if (!editingBankBalance) return;
+    setSaving(true);
+    setNotice(null);
+    const { data, error } = await supabase
+      .from("bank_balances")
+      .delete()
+      .eq("id", editingBankBalance.id)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      setNotice("حذف حساب بانکی انجام نشد؛ اتصال اینترنت را بررسی کن و دوباره تلاش کن.");
+    } else {
+      setBankBalances((current) => current.filter((item) => item.id !== editingBankBalance.id));
+      setEditingBankBalance(null);
+      setModal(null);
+      setNotice("حساب بانکی از لیست موجودی‌ها حذف شد.");
+    }
+    setSaving(false);
+  }
+
   async function saveBankBalance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editingBankBalance) return;
@@ -2002,7 +2080,7 @@ export function FinanceApp({ session }: { session: Session }) {
         {notice && <div className="global-notice" role="status"><span>{notice}</span><button onClick={() => setNotice(null)} aria-label="بستن" type="button"><X size={16} /></button></div>}
         <div className="page-content">
           {activeView === "assistant" && <AssistantView userId={userId} onChanged={() => loadData(true)} onNotifications={() => openView("notifications")} pushEnabled={pushEnabled} />}
-          {activeView === "dashboard" && <DashboardView name={name} transactions={transactions} obligations={obligations} assets={assets} budgets={budgets} bankBalances={bankBalances} currency={currency} openModal={(kind) => kind === "transaction" ? openNewTransaction() : setModal(kind)} openView={openView} editTransaction={editTransaction} editBankBalance={editBankBalance} trashTransaction={(transaction) => void moveToTrash(transaction)} onRefresh={() => void refreshData()} refreshing={refreshing} showPasswordNudge={googleOnlyAccount && !passwordReady} openPassword={() => setModal("password")} />}
+          {activeView === "dashboard" && <DashboardView name={name} transactions={transactions} obligations={obligations} assets={assets} budgets={budgets} bankBalances={bankBalances} currency={currency} openModal={(kind) => kind === "transaction" ? openNewTransaction() : setModal(kind)} openView={openView} editTransaction={editTransaction} editBankBalance={editBankBalance} deleteBankBalance={requestDeleteBankBalance} trashTransaction={(transaction) => void moveToTrash(transaction)} onRefresh={() => void refreshData()} refreshing={refreshing} showPasswordNudge={googleOnlyAccount && !passwordReady} openPassword={() => setModal("password")} />}
           {activeView === "transactions" && <TransactionsView transactions={transactions} currency={currency} search={search} setSearch={setSearch} openModal={openNewTransaction} onEdit={editTransaction} onTrash={(transaction) => void moveToTrash(transaction)} trashCount={trashTransactions.length} openTrash={() => openView("trash")} onCleanupBankDescriptions={() => void cleanupBankDescriptions()} cleaningUp={saving} />}
           {activeView === "calendar" && <CalendarView transactions={transactions} obligations={obligations} currency={currency} onEdit={editTransaction} onTrash={(transaction) => void moveToTrash(transaction)} />}
           {activeView === "obligations" && <ObligationsView obligations={obligations} currency={currency} openModal={() => setModal("obligation")} />}
@@ -2036,7 +2114,31 @@ export function FinanceApp({ session }: { session: Session }) {
           </form>
         </Modal>
       )}
-      {modal === "bank-balance" && editingBankBalance && <Modal title={`ویرایش موجودی بانک ${editingBankBalance.bank_name}`} onClose={() => { setModal(null); setEditingBankBalance(null); }}><form className="data-form bank-balance-form" onSubmit={saveBankBalance}><div className="manual-balance-account"><Landmark size={20} /><div><strong>بانک {editingBankBalance.bank_name}</strong><span>{editingBankBalance.account_hint ? `حساب ${editingBankBalance.account_hint}` : "حساب بانکی"}</span></div></div><label><span>موجودی فعلی به {currency}</span><input name="balance" type="number" min="0" step="1" inputMode="numeric" defaultValue={numberValue(editingBankBalance.balance)} autoFocus required /></label><p>مبلغ دستی با زمان فعلی ثبت می‌شود. پیامک جدیدتر می‌تواند موجودی را خودکار به‌روز کند، اما پیامک قدیمیِ با تأخیر این عدد را تغییر نمی‌دهد.</p><button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره موجودی"}</button></form></Modal>}
+      {modal === "bank-balance" && editingBankBalance && <Modal title={`ویرایش موجودی بانک ${editingBankBalance.bank_name}`} onClose={() => { setModal(null); setEditingBankBalance(null); }}><form className="data-form bank-balance-form" onSubmit={saveBankBalance}><div className="manual-balance-account"><Landmark size={20} /><div><strong>بانک {editingBankBalance.bank_name}</strong><span>{editingBankBalance.account_hint ? `حساب ${editingBankBalance.account_hint}` : "حساب بانکی"}</span></div></div><label><span>موجودی فعلی به {currency}</span><input name="balance" type="number" min="0" step="1" inputMode="numeric" defaultValue={numberValue(editingBankBalance.balance)} autoFocus required /></label><p>مبلغ دستی با زمان فعلی ثبت می‌شود. پیامک جدیدتر می‌تواند موجودی را خودکار به‌روز کند، اما پیامک قدیمیِ با تأخیر این عدد را تغییر نمی‌دهد.</p><button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره موجودی"}</button><button className="secondary-danger-button form-submit" disabled={saving} onClick={() => setModal("delete-bank-balance")} type="button"><Trash2 size={16} /> حذف این حساب</button></form></Modal>}
+      {modal === "delete-bank-balance" && editingBankBalance && (
+        <Modal title="حذف حساب بانکی" onClose={() => { setModal(null); setEditingBankBalance(null); }}>
+          <div className="data-form bank-balance-form">
+            <div className="manual-balance-account">
+              <Landmark size={20} />
+              <div>
+                <strong>بانک {editingBankBalance.bank_name}</strong>
+                <span>
+                  {editingBankBalance.account_hint ? `حساب ${editingBankBalance.account_hint}` : "حساب بانکی"} · {money(tomanValue(editingBankBalance.balance, editingBankBalance.currency))} {currency}
+                </span>
+              </div>
+            </div>
+            <p>آیا مطمئنی می‌خواهی این حساب را از کارت‌های موجودی زنده حذف کنی؟ تراکنش‌های ثبت‌شده قبلی حذف نمی‌شوند.</p>
+            <div className="bank-balance-confirm-actions">
+              <button className="secondary-danger-button form-submit" disabled={saving} onClick={() => void confirmDeleteBankBalance()} type="button">
+                <Trash2 size={16} /> {saving ? "در حال حذف..." : "بله، حساب حذف شود"}
+              </button>
+              <button className="secondary-button form-submit" disabled={saving} onClick={() => { setModal(null); setEditingBankBalance(null); }} type="button">
+                انصراف
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {modal === "transaction" && <Modal title={editingTransaction ? "ویرایش تراکنش" : "تراکنش جدید"} onClose={() => { setModal(null); setEditingTransaction(null); }}><form className="data-form" onSubmit={saveTransaction}>
         <div className="segmented"><label><input type="radio" name="type" value="withdrawal" defaultChecked={!editingTransaction || editingTransaction.type === "withdrawal"} /><span>برداشت</span></label><label><input type="radio" name="type" value="deposit" defaultChecked={editingTransaction?.type === "deposit"} /><span>واریز</span></label></div>
         <label><span>مبلغ به {currency}</span><input name="amount" type="number" min="1" inputMode="decimal" defaultValue={editingTransaction ? numberValue(editingTransaction.amount) : undefined} placeholder="مثلاً ۲۵۰٬۰۰۰" required /></label>
