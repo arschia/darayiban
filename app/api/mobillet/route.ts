@@ -32,6 +32,7 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 15;
 
@@ -222,11 +223,14 @@ export async function POST(request: NextRequest) {
         session.trustedDevice = data.trustedDevice;
         session.shouldChangePassword = data.shouldChangePassword;
         if (Number.isFinite(data.tokenExpiration)) session.expiresAt = data.tokenExpiration;
+        delete session.encryption;
         const res = NextResponse.json({ ok: true, ...getSessionState(session) });
         setCookie(res, session);
         return res;
       } catch (loginError) {
-        recordLoginFailure(sharedRateLimitStore, rateKeys);
+        if (!(loginError instanceof MobilletError) || loginError.status !== 502) {
+          recordLoginFailure(sharedRateLimitStore, rateKeys);
+        }
         throw loginError;
       }
     }

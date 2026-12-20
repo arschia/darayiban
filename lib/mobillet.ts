@@ -289,15 +289,24 @@ export async function mobilletRequest<T = Record<string, unknown>>(
 
   const fetchImpl = options.fetchImpl ?? fetch;
   let res: Response;
+  const startedAt = Date.now();
   try {
     res = await fetchImpl(url, {
       method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(28000),
       redirect: "error",
     });
-  } catch {
+  } catch (err) {
+    const errObj = err as { name?: string; cause?: { code?: string; message?: string } };
+    console.error("mobillet_fetch_error", {
+      route: normalizedRoute,
+      method,
+      ms: Date.now() - startedAt,
+      name: errObj?.name ?? "Error",
+      code: errObj?.cause?.code ?? null,
+    });
     throw new MobilletError(
       "اتصال به سرور موبایلت برقرار نشد.",
       502,

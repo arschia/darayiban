@@ -303,8 +303,17 @@ export function MobilletPanel({
       const data = await callApi({ action: "login", username, password });
       setPassword("");
       if (data.deviceVerificationRequired) {
-        await callApi({ action: "request_otp" });
-        setMessage({ type: "success", text: "کد تایید پیامکی به موبایلت ارسال شد. کد را در کادر زیر وارد کن." });
+        try {
+          await callApi({ action: "request_otp" });
+          setMessage({ type: "success", text: "کد تایید پیامکی به موبایلت ارسال شد. کد را در کادر زیر وارد کن." });
+        } catch (otpError) {
+          setMessage({
+            type: "error",
+            text: otpError instanceof Error
+              ? `ورود انجام شد ولی ارسال خودکار کد OTP خطا داد (${otpError.message}). روی «ارسال مجدد کد» بزن.`
+              : "ورود انجام شد ولی ارسال خودکار کد OTP ناموفق بود. روی «ارسال مجدد کد» بزن.",
+          });
+        }
       } else {
         setMessage({ type: "success", text: "ورود فقط‌خواندنی به موبایلت انجام شد. حالا می‌توانی تراکنش‌ها و موجودی را همگام‌سازی کنی." });
       }
