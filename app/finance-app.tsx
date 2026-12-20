@@ -45,6 +45,11 @@ import {
   X,
 } from "lucide-react";
 import { FormEvent, KeyboardEvent, PointerEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  fetchAllMarketPrices,
+  type MarketPriceItem,
+  type MarketPricesPayload,
+} from "../lib/market-prices";
 import { smsEndpoint, supabase } from "../lib/supabase";
 import {
   extractMerchantKey,
@@ -1095,16 +1100,126 @@ function ObligationColumn({ title, items, kind, currency }: { title: string; ite
   );
 }
 
+function MarketPriceGroup({
+  title,
+  icon,
+  items,
+  currency,
+}: {
+  title: string;
+  icon: ReactNode;
+  items: MarketPriceItem[];
+  currency: string;
+}) {
+  return (
+    <article className="panel market-panel">
+      <div className="market-panel-head">
+        <div>
+          <span className="market-head-icon">{icon}</span>
+          <h3>{title}</h3>
+        </div>
+        <span className="market-live-dot" title="به‌روزرسانی خودکار هر ۳۰ ثانیه" />
+      </div>
+      <div className="market-rows">
+        {items.map((item) => {
+          const up = item.changePercent > 0.05;
+          const dn = item.changePercent < -0.05;
+          const badgeClass = up ? "up" : dn ? "dn" : "flat";
+          const arrow = up ? "▲" : dn ? "▼" : "";
+          const chgText = up || dn ? `${arrow} ${Math.abs(item.changePercent).toLocaleString("fa-IR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}٪` : "—";
+          return (
+            <div className="market-row" key={item.symbol}>
+              <div className="market-asset-info">
+                <span className="market-icon-wrap">
+                  {/* Local static SVG from public/market-icons/ */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={item.iconPath} alt={item.name} width={28} height={28} loading="lazy" />
+                </span>
+                <div>
+                  <strong>{item.name}</strong>
+                  <span>{item.unit ? `${item.unit} · ${item.symbol}` : item.symbol}</span>
+                </div>
+              </div>
+              <div className="market-price-col">
+                <strong><bdi dir="ltr">{money(item.priceToman)}</bdi> <small>{currency}</small></strong>
+                <span className={`market-change ${badgeClass}`}><bdi dir="ltr">{chgText}</bdi></span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
 function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[]; targets: BudgetTarget[]; currency: string; openModal: () => void }) {
+  const [market, setMarket] = useState<MarketPricesPayload | null>(null);
+  const [marketLoading, setMarketLoading] = useState(true);
+  const [marketError, setMarketError] = useState(false);
+
+  const loadMarket = useCallback(async (quiet = false) => {
+    if (!quiet) setMarketLoading(true);
+    try {
+      let data: MarketPricesPayload | null = null;
+      if (!isNativeAndroidApp()) {
+        const res = await fetch("/api/market-prices");
+        if (res.ok) {
+          const parsed = (await res.json()) as MarketPricesPayload;
+          if (parsed?.ok) data = parsed;
+        }
+      }
+      if (!data) {
+        data = await fetchAllMarketPrices();
+      }
+      setMarket(data);
+      setMarketError(false);
+    } catch {
+      setMarketError(true);
+    } finally {
+      setMarketLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const initialTimer = window.setTimeout(() => void loadMarket(true), 0);
+    const timer = window.setInterval(() => {
+      if (!document.hidden && navigator.onLine) {
+        void loadMarket(true);
+      }
+    }, 30_000);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(timer);
+    };
+  }, [loadMarket]);
+
+  const liveUnitPriceByAsset = useMemo(() => {
+    const map = new Map<Asset["asset_type"], number>();
+    if (!market) return map;
+    const all = [...market.currency, ...market.gold, ...market.crypto];
+    const lookup = new Map(all.map((item) => [item.symbol, item.priceToman]));
+    if (lookup.has("USD")) map.set("usd", lookup.get("USD")!);
+    if (lookup.has("IR_GOLD_18K")) map.set("gold", lookup.get("IR_GOLD_18K")!);
+    if (lookup.has("USDT")) map.set("usdt", lookup.get("USDT")!);
+    if (lookup.has("BTC")) map.set("btc", lookup.get("BTC")!);
+    return map;
+  }, [market]);
+
   const total = assets.reduce((sum, item) => sum + numberValue(item.quantity) * numberValue(item.purchase_price), 0);
+  const liveTotal = assets.reduce((sum, item) => {
+    const unit = liveUnitPriceByAsset.get(item.asset_type) ?? numberValue(item.purchase_price);
+    return sum + numberValue(item.quantity) * unit;
+  }, 0);
+  const hasLiveMatch = assets.some((item) => liveUnitPriceByAsset.has(item.asset_type));
+
   return (
     <section className="data-view">
-      <ViewHeader kicker="سبد سرمایه" title="دارایی‌ها" text="طلا، نقره، ارز و رمزارزهایت را کنار هم ببین." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> افزودن دارایی</button>} />
+      <ViewHeader kicker="سبد سرمایه" title="دارایی‌ها" text="طلا، نقره، ارز و رمزارزهایت را کنار قیمت لحظه‌ای بازار ببین." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> افزودن دارایی</button>} />
       <div className="hero-panel asset-hero">
         <div>
-          <span>مجموع ارزش ثبت‌شده سبد</span>
-          <strong><bdi dir="ltr">{money(total)}</bdi> <small>{currency}</small></strong>
-          <p>قیمت‌های خرید یا برآورد دستی فعلی</p>
+          <span>{hasLiveMatch ? "ارزش روز سبد (با نرخ لحظه‌ای)" : "مجموع ارزش ثبت‌شده سبد"}</span>
+          <strong><bdi dir="ltr">{money(hasLiveMatch ? liveTotal : total)}</bdi> <small>{currency}</small></strong>
+          <p>{hasLiveMatch ? `ارزش خرید ثبت‌شده: ${money(total)} ${currency}` : "قیمت‌های خرید یا برآورد دستی فعلی"}</p>
         </div>
         <svg className="asset-hero-curve" width="420" height="105" viewBox="0 0 490 120" aria-hidden="true">
           <defs>
@@ -1121,6 +1236,8 @@ function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[];
       <div className="asset-grid">
         {assets.map((item) => {
           const value = numberValue(item.quantity) * numberValue(item.purchase_price);
+          const liveUnit = liveUnitPriceByAsset.get(item.asset_type);
+          const liveValue = liveUnit ? numberValue(item.quantity) * liveUnit : null;
           const target = targets.find((targetItem) => targetItem.asset_type === item.asset_type);
           return (
             <article className="panel asset-card" key={item.id}>
@@ -1132,7 +1249,8 @@ function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[];
               </div>
               <h2>{assetNames[item.asset_type]}</h2>
               <strong>{money(item.quantity)} <small>واحد</small></strong>
-              <div className="asset-value"><span>ارزش ثبت‌شده</span><b>{money(value)} {currency}</b></div>
+              <div className="asset-value"><span>{liveValue !== null ? "ارزش لحظه‌ای" : "ارزش ثبت‌شده"}</span><b>{money(liveValue ?? value)} {currency}</b></div>
+              {liveValue !== null && <p>ثبت اولیه: {money(value)} {currency}</p>}
               {item.purchase_date && <p>ثبت در {shortDate(item.purchase_date)}</p>}
             </article>
           );
@@ -1143,7 +1261,42 @@ function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[];
           </article>
         )}
       </div>
-      <div className="price-notice"><ShieldCheck size={20} /><div><strong>قیمت لحظه‌ای هنوز متصل نشده</strong><p>برای طلای ایران، ارز آزاد و نقره باید منبع قیمت قابل‌اعتماد انتخاب شود. تا آن زمان ارزش هر دارایی را دستی وارد می‌کنی.</p></div></div>
+
+      <section className="market-rates-section" aria-label="نرخ لحظه‌ای ارز، طلا و ارز دیجیتال">
+        <div className="market-rates-head">
+          <div>
+            <h2>نرخ لحظه‌ای بازار</h2>
+            <p>به‌روزرسانی خودکار هر ۳۰ ثانیه · منبع میهن‌ارز</p>
+          </div>
+          <div className="market-rates-actions">
+            {market?.updatedAt && <time>{dateTime(market.updatedAt)}</time>}
+            <button className="secondary-button small" onClick={() => void loadMarket()} disabled={marketLoading} type="button">
+              <RefreshCw size={15} className={marketLoading ? "spin" : ""} />
+              بروزرسانی
+            </button>
+          </div>
+        </div>
+
+        {market ? (
+          <div className="market-sections-grid">
+            <MarketPriceGroup title="ارز آزاد" icon={<Landmark size={17} />} items={market.currency} currency={currency} />
+            <MarketPriceGroup title="طلا و سکه" icon={<Coins size={17} />} items={market.gold} currency={currency} />
+            <MarketPriceGroup title="ارز دیجیتال" icon={<Bitcoin size={17} />} items={market.crypto} currency={currency} />
+          </div>
+        ) : marketError ? (
+          <div className="price-notice">
+            <ShieldCheck size={20} />
+            <div>
+              <strong>دریافت نرخ لحظه‌ای موقتاً ناموفق بود</strong>
+              <p>اتصال اینترنت را بررسی کن یا روی دکمه بروزرسانی بزن تا قیمت‌ها دوباره گرفته شوند.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="market-sections-grid">
+            <article className="panel market-panel market-skeleton">در حال دریافت نرخ لحظه‌ای ارز، طلا و رمزارز...</article>
+          </div>
+        )}
+      </section>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "darayiban-shell-v4";
+const CACHE_NAME = "darayiban-shell-v5";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {

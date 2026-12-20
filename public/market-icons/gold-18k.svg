@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="طلای ۱۸ عیار">
+  <defs><linearGradient id="g" x1="10" y1="8" x2="52" y2="56"><stop stop-color="#FFE9A3"/><stop offset=".52" stop-color="#E9B83F"/><stop offset="1" stop-color="#B87812"/></linearGradient></defs>
+  <rect x="3" y="3" width="58" height="58" rx="18" fill="#FFF9EA" stroke="#F1D58A"/>
+  <path d="M16 23h32l6 23H10l6-23Z" fill="url(#g)" stroke="#A8680D" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M20 18h24l4 5H16l4-5Z" fill="#FFD96B" stroke="#A8680D" stroke-width="2" stroke-linejoin="round"/>
+  <text x="32" y="40" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="800" fill="#6D4205">18K</text>
+</svg>

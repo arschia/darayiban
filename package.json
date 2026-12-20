@@ -20,7 +20,7 @@
     "test": "npm run test:sms && npm run test:assistant && npm run test:mobillet",
     "test:sms": "node --test tests/sms-parser.test.mjs",
     "test:assistant": "node --test tests/assistant-database.test.mjs tests/assistant-edge.test.mjs",
-    "test:mobillet": "node --test tests/mobillet.test.mjs tests/mobillet-db.test.mjs tests/mobillet-capture.test.mjs tests/mobillet-state.test.mjs tests/bank-reconciliation.test.mjs tests/rendered-html.test.mjs",
+    "test:mobillet": "node --test tests/mobillet.test.mjs tests/mobillet-db.test.mjs tests/mobillet-capture.test.mjs tests/mobillet-state.test.mjs tests/bank-reconciliation.test.mjs tests/rendered-html.test.mjs tests/market-prices.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "typecheck": "tsc --noEmit"
   },
