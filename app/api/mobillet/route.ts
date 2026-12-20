@@ -37,7 +37,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 15;
+const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60;
+const DEVICE_COOKIE_NAME = "darayiban_mobillet_device";
+const DEVICE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 90;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -88,7 +91,24 @@ async function authenticateRequest(request: NextRequest): Promise<{ userId: stri
   return { userId: data.user.id };
 }
 
-function setCookie(response: NextResponse, session: MobilletSession | null) {
+function getPersistedDeviceUid(request: NextRequest): string | undefined {
+  const raw = request.cookies.get(DEVICE_COOKIE_NAME)?.value?.trim();
+  return raw && UUID_PATTERN.test(raw) ? raw : undefined;
+}
+
+function setCookie(response: NextResponse, session: MobilletSession | null, persistedDeviceUid?: string) {
+  const deviceUid = session?.deviceUid ?? persistedDeviceUid;
+  if (deviceUid && UUID_PATTERN.test(deviceUid)) {
+    response.cookies.set({
+      name: DEVICE_COOKIE_NAME,
+      value: deviceUid,
+      httpOnly: true,
+      sameSite: "strict",
+      secure: process.env.NODE_ENV === "production",
+      path: "/api/mobillet",
+      maxAge: DEVICE_COOKIE_MAX_AGE_SECONDS,
+    });
+  }
   if (!session) {
     response.cookies.delete({ name: MOBILLET_COOKIE_NAME, path: "/api/mobillet" });
     return;
@@ -167,10 +187,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "عملیات مجاز نیست یا ورودی ناقص است." }, { status: 400 });
   }
 
+  const persistedDeviceUid = getPersistedDeviceUid(request);
   const input = parsed.data;
   if (input.action === "logout") {
     const res = NextResponse.json({ ok: true, state: "logged_out" });
-    setCookie(res, null);
+    setCookie(res, null, persistedDeviceUid);
     return res;
   }
 
@@ -181,7 +202,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const session = decodeSessionCookie(request.cookies.get(MOBILLET_COOKIE_NAME)?.value) ?? createEmptySession();
+  const decodedSession = decodeSessionCookie(request.cookies.get(MOBILLET_COOKIE_NAME)?.value);
+  const session: MobilletSession = decodedSession ?? {
+    ...createEmptySession(),
+    ...(persistedDeviceUid ? { deviceUid: persistedDeviceUid } : {}),
+  };
 
   try {
     if (input.action === "login") {
@@ -429,7 +454,7 @@ export async function POST(request: NextRequest) {
       { ok: false, error: message, code: error instanceof MobilletError ? error.code : undefined },
       { status },
     );
-    if (status === 401) setCookie(res, null);
+    if (status === 401) setCookie(res, null, session.deviceUid);
     else if (status !== 503) setCookie(res, session);
     return res;
   }

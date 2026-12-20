@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import { formatMobilletTransactionDetails, inferMobilletCategory } from "./mobillet-format.ts";
+
+export { inferMobilletCategory };
 
 export const DEFAULT_MOBILLET_BASE_URL = "https://mobillet.sb24.com/";
 export const MOBILLET_APP_VERSION = "5.8.2";
@@ -522,57 +525,30 @@ export function normalizeMobilletTransaction(
         .digest("hex")
         .slice(0, 16)}`;
 
-  const cleanPart = (value: unknown) =>
-    typeof value === "string"
-      ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()
-      : "";
-
-  const descParts: string[] = [];
-  const pushUnique = (part: string) => {
-    if (!part) return;
-    if (descParts.some((existing) => existing.includes(part))) return;
-    descParts.push(part);
-  };
-  pushUnique(cleanPart(raw.description));
-  pushUnique(cleanPart(raw.title));
-  const branchText = cleanPart(raw.branch);
-  if (branchText) pushUnique(`شعبه ${branchText}`);
-  const referral = cleanPart(raw.detail?.referralNumber);
-  if (referral) pushUnique(`پیگیری ${referral}`);
-  const paymentNum = cleanPart(raw.detail?.paymentNumber);
-  if (paymentNum) pushUnique(`شماره پرداخت ${paymentNum}`);
-
-  const desc = descParts.join(" — ").slice(0, 280);
-  const category = inferMobilletCategory(`${cleanPart(raw.title)} ${cleanPart(raw.description)}`);
-
   const cardOrDeposit = accountHint ?? depositNumber ?? null;
+  const formatted = formatMobilletTransactionDetails({
+    description: typeof raw.description === "string" ? raw.description : null,
+    title: typeof raw.title === "string" ? raw.title : null,
+    type,
+    existingFromCard: type === "withdrawal" ? cardOrDeposit : null,
+    existingToCard: type === "deposit" ? cardOrDeposit : null,
+    existingTags: ["موبایلت"],
+  });
 
   return {
     type,
     amount: Math.round(rawAmount),
     currency: "IRR",
-    description: desc || (type === "deposit" ? "واریز موبایلت سامان" : "برداشت موبایلت سامان"),
-    from_card: type === "withdrawal" ? cardOrDeposit : null,
-    to_card: type === "deposit" ? cardOrDeposit : null,
+    description: formatted.description,
+    from_card: formatted.fromCard,
+    to_card: formatted.toCard,
     transaction_time: transactionTime,
-    category,
-    tags: ["موبایلت"],
+    category: formatted.category,
+    tags: formatted.tags,
     bank_name: "سامان",
     source: "import",
     external_ref: externalRef,
   };
-}
-
-export function inferMobilletCategory(text: string): string {
-  const value = normalizeDigits(text).replace(/ي/g, "ی").replace(/ك/g, "ک");
-  if (/حقوق|دستمزد/.test(value)) return "حقوق";
-  if (/قبض|قبوض|صورتحساب|مخابرات|شارژ|همراه اول|ایرانسل|رایتل|برق|گاز|آب/.test(value)) return "قبوض";
-  if (/سوپر\s*مارکت|رستوران|کافه|فست\s*فود|غذا|نانوایی|شیرینی|پروتئین|خواربار|اسنپ\s*فود/.test(value)) return "خوراک";
-  if (/اسنپ|تپسی|تاکسی|بنزین|سوخت|مترو|اتوبوس|هواپیما|قطار|بلیط|پارکینگ|عوارض/.test(value)) return "رفت‌وآمد";
-  if (/انتقال|کارت به کارت|دریافت از کارت|پایا|ساتنا|شبا/.test(value)) return "انتقال وجه";
-  if (/سینما|تئاتر|کنسرت|باشگاه|ورزش|تفریح|هتل|سفر/.test(value)) return "تفریح";
-  if (/خرید|فروشگاه|پایانه فروش|دیجی|داروخانه|پوشاک/.test(value)) return "خرید";
-  return "سایر";
 }
 
 export async function fetchMobilletTransactionsRange(

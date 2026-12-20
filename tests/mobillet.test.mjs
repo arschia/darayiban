@@ -246,13 +246,65 @@ test("normalizes Mobillet fixtures strictly using isWithdrawal, longDate, and ex
   assert.equal(new Date(azar.fromDate * 1000).toISOString(), "2026-11-21T20:30:00.000Z");
   assert.equal(new Date((azar.toDate + 1) * 1000).toISOString(), "2026-12-21T20:30:00.000Z");
 
-  // Category inference and rich details preservation
+  // Category inference and clean human-readable descriptions (no noisy branch/tracking clutter)
   assert.equal(result.transactions[0].category, "قبوض");
   assert.equal(result.transactions[1].category, "خوراک");
   assert.equal(result.transactions[2].category, "انتقال وجه");
-  assert.match(result.transactions[0].description, /شعبه مرکزی/);
+  assert.equal(result.transactions[0].description.includes("شعبه مرکزی"), false);
 
   assert.equal(normalizeDigits("۱۲۳۴٥٦"), "123456");
+});
+
+test("beautifies messy Saman Bank descriptions into concise Persian titles without leaking card or tracking numbers", async () => {
+  const { formatMobilletTransactionDetails, needsMobilletCleanup } = await import("../lib/mobillet-format.ts");
+  const ownCard = ["6219", "0000", "0000", "4444"].join("");
+  const otherCard = ["6063", "0000", "0000", "7712"].join("");
+
+  const telecomRaw =
+    `خرید کالا و خدمات از اینترنت 98496154 تجارت الکترونیک پارسیان از ک ${ownCard} ش م 752402545379 ش پ 640380 — خدمات و ابزار مخابراتی — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
+  assert.equal(needsMobilletCleanup(telecomRaw), true);
+  const telecom = formatMobilletTransactionDetails({
+    description: telecomRaw,
+    type: "withdrawal",
+    existingFromCard: "4444",
+  });
+  assert.equal(telecom.description, "خدمات و ابزار مخابراتی (خرید اینترنتی)");
+  assert.equal(telecom.category, "قبوض");
+  assert.deepEqual(telecom.tags, ["موبایلت", "آنلاین"]);
+  assert.equal(needsMobilletCleanup(telecom.description), false);
+
+  const billRaw =
+    `پرداخت قبوض از اینترنت 06187538 آسان پرداخت پرشین از ک ${ownCard} ح ش م 000000000476 ش پ 580476 — پرداخت قبض — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
+  const bill = formatMobilletTransactionDetails({ description: billRaw, type: "withdrawal", existingFromCard: "4444" });
+  assert.equal(bill.description, "پرداخت قبض (آسان پرداخت)");
+  assert.equal(bill.category, "قبوض");
+  assert.deepEqual(bill.tags, ["موبایلت", "قبض"]);
+
+  const posSupermarketRaw =
+    `خرید کالا و خدمات از پایانه فروش 12981606 پرداخت الکترونیک سامان1 از ک ${ownCard} ش م 867789639457 ش پ 652913 — سوپر مارکت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
+  const posSuper = formatMobilletTransactionDetails({ description: posSupermarketRaw, type: "withdrawal", existingFromCard: "4444" });
+  assert.equal(posSuper.description, "سوپر مارکت (کارت‌خوان)");
+  assert.equal(posSuper.category, "خوراک");
+  assert.deepEqual(posSuper.tags, ["موبایلت", "کارت‌خوان"]);
+
+  const posGenericRaw =
+    `خرید کالا و خدمات از پایانه فروش 09073398 به پرداخت ملت از ک ${ownCard} ش م 369068973512 ش پ 973512 — سایر برداشت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
+  const posGeneric = formatMobilletTransactionDetails({ description: posGenericRaw, type: "withdrawal", existingFromCard: "4444" });
+  assert.equal(posGeneric.description, "خرید با کارت‌خوان (به‌پرداخت ملت)");
+  assert.equal(posGeneric.category, "خرید");
+
+  const transferRaw =
+    `انتقال از اینترنت 00019001 قرض الحسنه مهر از ک ${otherCard} ش م 635315803031 ش پ 803031 — دریافت از کارت — شعبه مرکزي *باجه فروش غير حضوري*-2137`;
+  const transfer = formatMobilletTransactionDetails({
+    description: transferRaw,
+    type: "deposit",
+    existingToCard: "4444",
+  });
+  assert.equal(transfer.description, "واریز کارت‌به‌کارت از قرض‌الحسنه مهر (کارت 7712)");
+  assert.equal(transfer.category, "انتقال وجه");
+  assert.equal(transfer.fromCard, "7712");
+  assert.equal(transfer.toCard, "4444");
+  assert.deepEqual(transfer.tags, ["موبایلت", "کارت‌به‌کارت"]);
 });
 
 test("sends x-bridge-key only to HTTPS custom gateways, blocks plaintext remote gateways, and redacts header", async () => {

@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { smsEndpoint, supabase } from "../lib/supabase";
+import { formatMobilletTransactionDetails, needsMobilletCleanup } from "../lib/mobillet-format";
 import { AndroidSmsStatus, isNativeAndroidApp, SmsBridge } from "../lib/android-sms";
 import { base64UrlToUint8Array, VAPID_PUBLIC_KEY } from "../lib/push";
 import { NotificationView } from "./notification-view";
@@ -339,12 +340,13 @@ function TransactionRow({
   );
 }
 
-function TransactionsView({ transactions, currency, search, setSearch, openModal, onEdit, onTrash, trashCount, openTrash }: { transactions: Transaction[]; currency: string; search: string; setSearch: (value: string) => void; openModal: () => void; onEdit: (transaction: Transaction) => void; onTrash: (transaction: Transaction) => void; trashCount: number; openTrash: () => void }) {
+function TransactionsView({ transactions, currency, search, setSearch, openModal, onEdit, onTrash, trashCount, openTrash, onCleanupBankDescriptions, cleaningUp }: { transactions: Transaction[]; currency: string; search: string; setSearch: (value: string) => void; openModal: () => void; onEdit: (transaction: Transaction) => void; onTrash: (transaction: Transaction) => void; trashCount: number; openTrash: () => void; onCleanupBankDescriptions: () => void; cleaningUp: boolean }) {
   const filtered = transactions.filter((item) => [item.description, item.category, item.bank_name, item.from_card, item.to_card, ...(item.tags ?? [])].filter(Boolean).join(" ").toLowerCase().includes(search.toLowerCase()));
+  const messyCount = transactions.filter((item) => needsMobilletCleanup(item.description)).length;
   return (
     <section className="data-view">
       <ViewHeader kicker="گزارش حساب" title="تراکنش‌ها" text="برداشت‌ها و واریزهای دستی یا ثبت‌شده با اتومیشن." action={<button className="primary-button" onClick={openModal} type="button"><Plus size={19} /> تراکنش جدید</button>} />
-      <div className="toolbar"><label className="inline-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی عنوان، تگ، کارت یا بانک..." /></label><button className="trash-shortcut" onClick={openTrash} type="button"><Trash2 size={17} /> سطل زباله{trashCount ? <span>{trashCount.toLocaleString("fa-IR")}</span> : null}</button><div className="toolbar-count">{filtered.length.toLocaleString("fa-IR")} مورد</div></div>
+      <div className="toolbar"><label className="inline-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="جست‌وجوی عنوان، تگ، کارت یا بانک..." /></label>{messyCount > 0 && <button className="trash-shortcut" disabled={cleaningUp} onClick={onCleanupBankDescriptions} type="button"><Sparkles size={16} /> {cleaningUp ? "در حال مرتب‌سازی..." : `مرتب‌سازی هوشمند (${messyCount.toLocaleString("fa-IR")})`}</button>}<button className="trash-shortcut" onClick={openTrash} type="button"><Trash2 size={17} /> سطل زباله{trashCount ? <span>{trashCount.toLocaleString("fa-IR")}</span> : null}</button><div className="toolbar-count">{filtered.length.toLocaleString("fa-IR")} مورد</div></div>
       <article className="panel data-panel">
         {filtered.length ? <div className="transactions-list full-list">{filtered.map((item) => <TransactionRow key={item.id} item={item} currency={currency} onEdit={onEdit} onTrash={onTrash} />)}</div> : <EmptyState icon={<Search size={24} />} title={search ? "چیزی پیدا نشد" : "لیست تراکنش‌ها خالی است"} text={search ? "عبارت دیگری جست‌وجو کن." : "اولین برداشت یا واریزت را ثبت کن."} action={!search ? <button className="primary-button small" onClick={openModal} type="button"><Plus size={17} /> ثبت تراکنش</button> : undefined} />}
       </article>
@@ -1066,6 +1068,52 @@ export function FinanceApp({ session }: { session: Session }) {
     setNotice("بودجه حذف شد.");
   }
 
+  async function cleanupBankDescriptions() {
+    const targets = transactions.filter((item) => needsMobilletCleanup(item.description));
+    if (!targets.length) return;
+    setSaving(true);
+    setNotice(null);
+    let updated = 0;
+    const nowIso = new Date().toISOString();
+    try {
+      const CHUNK = 15;
+      for (let i = 0; i < targets.length; i += CHUNK) {
+        const batch = targets.slice(i, i + CHUNK);
+        const results = await Promise.all(
+          batch.map((item) => {
+            const formatted = formatMobilletTransactionDetails({
+              description: item.description,
+              type: item.type,
+              existingFromCard: item.from_card,
+              existingToCard: item.to_card,
+              existingTags: item.tags,
+            });
+            return supabase
+              .from("transactions")
+              .update({
+                description: formatted.description,
+                category: formatted.category,
+                tags: formatted.tags,
+                from_card: formatted.fromCard,
+                to_card: formatted.toCard,
+                updated_at: nowIso,
+              })
+              .eq("id", item.id)
+              .eq("user_id", userId)
+              .is("deleted_at", null);
+          }),
+        );
+        updated += results.filter((res) => !res.error).length;
+      }
+      await loadData(true);
+      setNotice(`${updated.toLocaleString("fa-IR")} تراکنش بانکی با موفقیت مرتب و خوانا شد.`);
+    } catch {
+      setNotice("مرتب‌سازی برخی تراکنش‌ها انجام نشد؛ دوباره تلاش کن.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveTransaction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setNotice(null);
     const form = new FormData(event.currentTarget);
@@ -1136,7 +1184,7 @@ export function FinanceApp({ session }: { session: Session }) {
         <div className="page-content">
           {activeView === "assistant" && <AssistantView userId={userId} onChanged={() => loadData(true)} onNotifications={() => openView("notifications")} pushEnabled={pushEnabled} />}
           {activeView === "dashboard" && <DashboardView name={name} transactions={transactions} obligations={obligations} assets={assets} budgets={budgets} bankBalances={bankBalances} currency={currency} openModal={(kind) => kind === "transaction" ? openNewTransaction() : setModal(kind)} openView={openView} editTransaction={editTransaction} editBankBalance={editBankBalance} trashTransaction={(transaction) => void moveToTrash(transaction)} onRefresh={() => void refreshData()} refreshing={refreshing} showPasswordNudge={googleOnlyAccount && !passwordReady} openPassword={() => setModal("password")} />}
-          {activeView === "transactions" && <TransactionsView transactions={transactions} currency={currency} search={search} setSearch={setSearch} openModal={openNewTransaction} onEdit={editTransaction} onTrash={(transaction) => void moveToTrash(transaction)} trashCount={trashTransactions.length} openTrash={() => openView("trash")} />}
+          {activeView === "transactions" && <TransactionsView transactions={transactions} currency={currency} search={search} setSearch={setSearch} openModal={openNewTransaction} onEdit={editTransaction} onTrash={(transaction) => void moveToTrash(transaction)} trashCount={trashTransactions.length} openTrash={() => openView("trash")} onCleanupBankDescriptions={() => void cleanupBankDescriptions()} cleaningUp={saving} />}
           {activeView === "calendar" && <CalendarView transactions={transactions} obligations={obligations} currency={currency} onEdit={editTransaction} onTrash={(transaction) => void moveToTrash(transaction)} />}
           {activeView === "obligations" && <ObligationsView obligations={obligations} currency={currency} openModal={() => setModal("obligation")} />}
           {activeView === "assets" && <AssetsView assets={assets} targets={targets} currency={currency} openModal={() => setModal("asset")} />}
