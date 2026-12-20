@@ -90,7 +90,7 @@ import {
   tomanValue,
 } from "./finance-types";
 
-type ModalKind = "transaction" | "obligation" | "asset" | "budget" | "bank-balance" | "delete-bank-balance" | "password" | null;
+type ModalKind = "transaction" | "obligation" | "asset" | "budget" | "bank-balance" | "delete-bank-balance" | "quick-note" | "password" | null;
 
 const navItems: Array<{ id: ViewId; label: string; icon: typeof House }> = [
   { id: "dashboard", label: "خانه", icon: House },
@@ -1379,10 +1379,11 @@ function AcademyView({ tokens, userId, refreshTokens, onSynced }: { tokens: Auto
       </article> : <div className="academy-grid">
         <article className="panel lesson-card"><span>۱</span><div><h2>توکن اختصاصی بساز</h2><p>این توکن مثل کلید ورود اتومیشن است. فقط هش آن در دیتابیس ذخیره می‌شود.</p>{rawToken ? <div className="secret-box"><div><small>فقط همین یک‌بار نمایش داده می‌شود</small><code dir="ltr">{rawToken}</code></div><button onClick={() => copy(rawToken, "token")} type="button">{copied === "token" ? <Check size={17} /> : <Copy size={17} />}</button></div> : <button className="primary-button small" onClick={() => void generateToken()} disabled={busy} type="button"><ShieldCheck size={17} />{busy ? "در حال ساخت..." : "ساخت توکن جدید"}</button>}<div className="token-count">{tokens.filter((item) => !item.revoked_at).length.toLocaleString("fa-IR")} توکن فعال</div></div></article>
         <article className="panel lesson-card"><span>۲</span><div><h2>آدرس endpoint را کپی کن</h2><p>در اکشن Get Contents of URL این آدرس را با متد POST قرار بده.</p><div className="endpoint-box"><code dir="ltr">{smsEndpoint}</code><button onClick={() => void copy(smsEndpoint, "endpoint")} type="button">{copied === "endpoint" ? <Check size={17} /> : <Copy size={17} />}</button></div></div></article>
-        <article className="panel lesson-card"><span>۳</span><div><h2>هدر و بدنه درخواست</h2><p>هدر <code dir="ltr">x-selfmali-token</code> را برابر توکن بگذار و متن پیامک را با قالب زیر بفرست.</p><pre dir="ltr">{`{
+        <article className="panel lesson-card"><span>۳</span><div><h2>هدر و بدنه درخواست</h2><p>هدر <code dir="ltr">x-selfmali-token</code> را برابر توکن بگذار و متن پیامک را با قالب زیر بفرست. فیلد <code dir="ltr">note</code> اختیاری است؛ اگر در Shortcut بپرسی و پر شود، مستقیم ثبت می‌شود وگرنه نوتیف PWA برایت می‌آید.</p><pre dir="ltr">{`{
   "message": "متن پیامک بانکی",
   "device_time": "زمان فعلی",
-  "bank_name": "سامان"
+  "bank_name": "سامان",
+  "note": "بابت چی بود؟ (اختیاری)"
 }`}</pre></div></article>
         <article className="panel lesson-card"><span>۴</span><div><h2>Shortcut آماده را نصب کن</h2><p>روی دکمه زیر بزن تا فایل آماده در اپ Shortcuts آیفون باز شود. پس از نصب، توکن اختصاصی مرحله ۱ را برای اتصال امن وارد کن.</p><a className="primary-button small shortcut-download" href="https://www.icloud.com/shortcuts/53953cc7d23a4424a0bada368f55bd8d" target="_blank" rel="noopener noreferrer"><Download size={17} /> دریافت Shortcut آماده</a></div></article>
       </div>}
@@ -1471,6 +1472,10 @@ export function FinanceApp({ session }: { session: Session }) {
   const [modal, setModal] = useState<ModalKind>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingBankBalance, setEditingBankBalance] = useState<BankBalance | null>(null);
+  const [quickNoteTx, setQuickNoteTx] = useState<Transaction | null>(null);
+  const [quickNoteDesc, setQuickNoteDesc] = useState("");
+  const [quickNoteCategory, setQuickNoteCategory] = useState("سایر");
+  const [quickNoteTags, setQuickNoteTags] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1506,7 +1511,7 @@ export function FinanceApp({ session }: { session: Session }) {
       supabase.from("budget_targets").select("id,asset_type,target_percentage").eq("user_id", userId),
       supabase.from("automation_tokens").select("id,label,last_used_at,revoked_at,created_at").eq("user_id", userId).order("created_at", { ascending: false }),
       supabase.from("bank_balances").select("id,bank_name,account_hint,balance,currency,reported_at,updated_at").eq("user_id", userId).order("updated_at", { ascending: false }),
-      supabase.from("notification_preferences").select("user_id,daily_limit,daily_limit_enabled,daily_summary_enabled,daily_summary_time,timezone").eq("user_id", userId).maybeSingle(),
+      supabase.from("notification_preferences").select("user_id,daily_limit,daily_limit_enabled,daily_summary_enabled,daily_summary_time,transaction_prompt_enabled,timezone").eq("user_id", userId).maybeSingle(),
       supabase.from("notification_deliveries").select("id,kind,title,body,status,sent_at,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(20),
     ]);
     const error = [profileResult.error, transactionsResult.error, trashResult.error, obligationsResult.error, assetsResult.error, budgetsResult.error, targetsResult.error, tokensResult.error, balancesResult.error, notificationPreferencesResult.error, notificationDeliveriesResult.error].find(Boolean);
@@ -1528,13 +1533,61 @@ export function FinanceApp({ session }: { session: Session }) {
     return !error;
   }, [userId]);
 
+  const openTransactionPrompt = useCallback(async (txId: string) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(txId)) return;
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("id,type,amount,description,from_card,to_card,transaction_time,category,tags,bank_name,source,currency,deleted_at,updated_at")
+      .eq("id", txId)
+      .eq("user_id", userId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (error || !data) return;
+    const tx = {
+      ...(data as Transaction),
+      amount: tomanValue((data as Transaction).amount, (data as Transaction).currency ?? profile?.base_currency ?? "IRR"),
+      currency: "IRT",
+    };
+    setQuickNoteTx(tx);
+    setQuickNoteDesc(isAutoGeneratedBankDescription(tx.description) ? "" : (tx.description ?? ""));
+    setQuickNoteCategory(tx.category || "سایر");
+    setQuickNoteTags(visibleTransactionTags(tx.tags).join("، "));
+    setModal("quick-note");
+  }, [profile?.base_currency, userId]);
+
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("assistant")) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("assistant")) {
       window.setTimeout(() => setActiveView("assistant"), 0);
+    }
+    const txParam = params.get("tx");
+    if (txParam) {
+      params.delete("tx");
+      const cleanQuery = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}`);
+      window.setTimeout(() => void openTransactionPrompt(txParam), 0);
     }
     const timer = window.setTimeout(() => void loadData(), 0);
     return () => window.clearTimeout(timer);
-  }, [loadData]);
+  }, [loadData, openTransactionPrompt]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null;
+      if (data?.type !== "OPEN_NOTIFICATION_URL" || typeof data.url !== "string") return;
+      try {
+        const parsed = new URL(data.url, window.location.origin);
+        if (parsed.searchParams.has("assistant")) setActiveView("assistant");
+        const txId = parsed.searchParams.get("tx");
+        if (txId) void openTransactionPrompt(txId);
+      } catch {
+        // Ignore malformed notification URL payloads.
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [openTransactionPrompt]);
 
   useEffect(() => {
     let alive = true;
@@ -1690,6 +1743,7 @@ export function FinanceApp({ session }: { session: Session }) {
     const form = new FormData(event.currentTarget);
     const dailyLimitEnabled = form.get("daily_limit_enabled") === "on";
     const dailySummaryEnabled = form.get("daily_summary_enabled") === "on";
+    const transactionPromptEnabled = form.get("transaction_prompt_enabled") === "on";
     const dailyLimit = Number(form.get("daily_limit"));
     if (dailyLimitEnabled && (!Number.isFinite(dailyLimit) || dailyLimit <= 0)) {
       setNotice("برای هشدار روزانه یک سقف هزینه معتبر وارد کن.");
@@ -1702,6 +1756,7 @@ export function FinanceApp({ session }: { session: Session }) {
       daily_limit_enabled: dailyLimitEnabled,
       daily_summary_enabled: dailySummaryEnabled,
       daily_summary_time: String(form.get("daily_summary_time") || "21:00"),
+      transaction_prompt_enabled: transactionPromptEnabled,
       timezone: "Asia/Tehran",
     }, { onConflict: "user_id" });
     if (error) setNotice("ذخیره تنظیمات اعلان انجام نشد.");
@@ -1903,6 +1958,102 @@ export function FinanceApp({ session }: { session: Session }) {
     }
   }
 
+  async function propagateLearnedMerchant(
+    targetTx: Transaction,
+    descriptionValue: string,
+    categoryValue: string | null,
+    userTags: string[],
+    learnChecked: boolean,
+    nowIso: string,
+  ) {
+    const merchantKey = extractMerchantKey(targetTx);
+    if (!merchantKey || !descriptionValue || isAutoGeneratedBankDescription(descriptionValue)) return 0;
+    const sameKeyPeers = transactions.filter(
+      (tx) => tx.id !== targetTx.id && extractMerchantKey(tx) === merchantKey,
+    );
+    const sameNameCustomCount = sameKeyPeers.filter(
+      (tx) => (tx.description ?? "").trim() === descriptionValue,
+    ).length + 1;
+    if (!learnChecked && sameNameCustomCount < 2) return 0;
+
+    let learnedUpdated = 0;
+    const autoPeers = sameKeyPeers.filter((tx) => isAutoGeneratedBankDescription(tx.description));
+    for (let i = 0; i < autoPeers.length; i += 15) {
+      const chunk = autoPeers.slice(i, i + 15);
+      const results = await Promise.all(
+        chunk.map((peer) => {
+          const peerTags = Array.from(
+            new Set([...visibleTransactionTags(peer.tags), ...userTags, merchantKey]),
+          ).slice(0, 8);
+          return supabase
+            .from("transactions")
+            .update({
+              description: descriptionValue,
+              category: categoryValue || peer.category,
+              tags: peerTags,
+              updated_at: nowIso,
+            })
+            .eq("id", peer.id)
+            .eq("user_id", userId)
+            .is("deleted_at", null);
+        }),
+      );
+      learnedUpdated += results.filter((res) => !res.error).length;
+    }
+    return learnedUpdated;
+  }
+
+  async function saveQuickNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!quickNoteTx) return;
+    const descriptionValue = quickNoteDesc.trim();
+    if (!descriptionValue) {
+      setNotice("یک توضیح کوتاه برای تراکنش بنویس.");
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    const form = new FormData(event.currentTarget);
+    const userTags = parseTags(quickNoteTags).filter((tag) => !isMerchantKeyTag(tag));
+    const merchantKey = extractMerchantKey(quickNoteTx);
+    const mergedTags = Array.from(new Set([...userTags, ...(merchantKey ? [merchantKey] : [])])).slice(0, 8);
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase
+      .from("transactions")
+      .update({
+        description: descriptionValue,
+        category: quickNoteCategory || "سایر",
+        tags: mergedTags,
+        updated_at: nowIso,
+      })
+      .eq("id", quickNoteTx.id)
+      .eq("user_id", userId)
+      .is("deleted_at", null);
+    if (error) {
+      setNotice("ثبت توضیح تراکنش انجام نشد؛ دوباره تلاش کن.");
+      setSaving(false);
+      return;
+    }
+    const learnChecked = form.get("learn_merchant") === "on";
+    const learnedUpdated = await propagateLearnedMerchant(
+      quickNoteTx,
+      descriptionValue,
+      quickNoteCategory || "سایر",
+      userTags,
+      learnChecked,
+      nowIso,
+    );
+    setModal(null);
+    setQuickNoteTx(null);
+    await loadData(true);
+    setNotice(
+      learnedUpdated > 0
+        ? `توضیح ثبت شد و روی ${learnedUpdated.toLocaleString("fa-IR")} تراکنش مشابه هم اعمال شد.`
+        : "توضیح تراکنش ثبت شد.",
+    );
+    setSaving(false);
+  }
+
   async function saveTransaction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setNotice(null);
     const form = new FormData(event.currentTarget);
@@ -1924,41 +2075,10 @@ export function FinanceApp({ session }: { session: Session }) {
       return;
     }
 
-    let learnedUpdated = 0;
     const learnChecked = form.get("learn_merchant") === "on";
-    if (editingTransaction && merchantKey && descriptionValue && !isAutoGeneratedBankDescription(descriptionValue)) {
-      const sameKeyPeers = transactions.filter(
-        (tx) => tx.id !== editingTransaction.id && extractMerchantKey(tx) === merchantKey,
-      );
-      const sameNameCustomCount = sameKeyPeers.filter(
-        (tx) => (tx.description ?? "").trim() === descriptionValue,
-      ).length + 1;
-      if (learnChecked || sameNameCustomCount >= 2) {
-        const autoPeers = sameKeyPeers.filter((tx) => isAutoGeneratedBankDescription(tx.description));
-        for (let i = 0; i < autoPeers.length; i += 15) {
-          const chunk = autoPeers.slice(i, i + 15);
-          const results = await Promise.all(
-            chunk.map((peer) => {
-              const peerTags = Array.from(
-                new Set([...visibleTransactionTags(peer.tags), ...userTags, merchantKey]),
-              ).slice(0, 8);
-              return supabase
-                .from("transactions")
-                .update({
-                  description: descriptionValue,
-                  category: categoryValue || peer.category,
-                  tags: peerTags,
-                  updated_at: nowIso,
-                })
-                .eq("id", peer.id)
-                .eq("user_id", userId)
-                .is("deleted_at", null);
-            }),
-          );
-          learnedUpdated += results.filter((res) => !res.error).length;
-        }
-      }
-    }
+    const learnedUpdated = editingTransaction
+      ? await propagateLearnedMerchant(editingTransaction, descriptionValue, categoryValue, userTags, learnChecked, nowIso)
+      : 0;
 
     setModal(null);
     setEditingTransaction(null);
@@ -2111,6 +2231,57 @@ export function FinanceApp({ session }: { session: Session }) {
             <label><span>تکرار رمز جدید</span><input name="password_confirmation" type="password" minLength={8} autoComplete="new-password" placeholder="رمز را دوباره وارد کن" dir="ltr" required /></label>
             <button className="primary-button form-submit" disabled={saving} type="submit">{saving ? "در حال ذخیره..." : "ذخیره رمز ورود"}</button>
             <button className="secondary-danger-button form-submit" onClick={() => void supabase.auth.signOut()} type="button"><LogOut size={16} /> خروج از حساب کاربری</button>
+          </form>
+        </Modal>
+      )}
+      {modal === "quick-note" && quickNoteTx && (
+        <Modal title="این تراکنش بابت چی بود؟" onClose={() => { setModal(null); setQuickNoteTx(null); }}>
+          <form className="data-form" onSubmit={saveQuickNote}>
+            <div className="quick-note-summary">
+              <div>
+                <strong>{quickNoteTx.type === "deposit" ? "واریز" : "برداشت"} {money(quickNoteTx.amount)} {currency}</strong>
+                <span>{[quickNoteTx.bank_name ? `بانک ${quickNoteTx.bank_name}` : null, dateTime(quickNoteTx.transaction_time)].filter(Boolean).join(" · ")}</span>
+              </div>
+              {quickNoteTx.description && <em>{quickNoteTx.description}</em>}
+            </div>
+            <label>
+              <span>بابت چه چیزی بود؟</span>
+              <input
+                value={quickNoteDesc}
+                onChange={(event) => setQuickNoteDesc(event.target.value)}
+                placeholder="مثلاً کافه، اسنپ، خرید سوپرمارکت..."
+                autoFocus
+                required
+              />
+            </label>
+            <div className="quick-note-categories" role="group" aria-label="دسته‌بندی سریع">
+              {transactionCategories.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={quickNoteCategory === category ? "quick-cat active" : "quick-cat"}
+                  onClick={() => setQuickNoteCategory(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+            <label>
+              <span>تگ‌ها (اختیاری)</span>
+              <div className="tag-input">
+                <Tag size={17} />
+                <input value={quickNoteTags} onChange={(event) => setQuickNoteTags(event.target.value)} placeholder="مثلاً اسنپ، قهوه" />
+              </div>
+            </label>
+            {extractMerchantKey(quickNoteTx) && (
+              <label className="learn-merchant-toggle">
+                <input type="checkbox" name="learn_merchant" defaultChecked />
+                <span>یادگیری خودکار برای خریدهای بعدی همین فروشگاه</span>
+              </label>
+            )}
+            <button className="primary-button form-submit" disabled={saving} type="submit">
+              {saving ? "در حال ثبت..." : "ثبت توضیح"}
+            </button>
           </form>
         </Modal>
       )}

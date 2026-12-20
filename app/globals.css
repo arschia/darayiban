@@ -1599,6 +1599,62 @@ option {
   width: 100%;
 }
 
+.quick-note-summary {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.9rem;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.quick-note-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.quick-note-summary strong {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.quick-note-summary span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.quick-note-summary em {
+  font-style: normal;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.quick-note-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.quick-cat {
+  padding: 0.38rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.quick-cat.active {
+  border-color: var(--primary);
+  background: var(--primary-solid);
+  color: #ffffff;
+}
+
 /* Charts 2.14fr : 1fr Split */
 .charts-grid {
   display: grid;

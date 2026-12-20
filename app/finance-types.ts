@@ -100,6 +100,7 @@ export type NotificationPreferences = {
   daily_limit_enabled: boolean;
   daily_summary_enabled: boolean;
   daily_summary_time: string;
+  transaction_prompt_enabled?: boolean;
   timezone: string;
 };
 

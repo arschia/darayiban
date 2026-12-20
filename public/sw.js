@@ -1,4 +1,4 @@
-const CACHE_NAME = "darayiban-shell-v3";
+const CACHE_NAME = "darayiban-shell-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -76,8 +76,9 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       const existing = clients.find((client) => client.url.startsWith(self.location.origin));
       if (existing) {
-        existing.navigate(targetUrl);
-        return existing.focus();
+        existing.postMessage({ type: "OPEN_NOTIFICATION_URL", url: targetUrl });
+        if ("focus" in existing) return existing.focus();
+        return existing.navigate(targetUrl);
       }
       return self.clients.openWindow(targetUrl);
     }),

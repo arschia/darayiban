@@ -84,6 +84,35 @@ async function maybeNotifyDailyLimit(
   });
 }
 
+async function maybeNotifyTransactionNote(
+  userId: string,
+  transactionId: string,
+  parsed: { type: "deposit" | "withdrawal"; amount: number; bankName: string; transactionTime: string },
+) {
+  const txMs = Date.parse(parsed.transactionTime);
+  if (!Number.isFinite(txMs) || Date.now() - txMs > 24 * 60 * 60 * 1000) return;
+
+  const { data: preference, error: preferenceError } = await db
+    .from("notification_preferences")
+    .select("transaction_prompt_enabled")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (preferenceError) return;
+  if (preference && preference.transaction_prompt_enabled === false) return;
+
+  const actionLabel = parsed.type === "deposit" ? "واریز" : "برداشت";
+  const bankLabel = parsed.bankName ? ` (${parsed.bankName})` : "";
+  await notifyOnce(db, {
+    userId,
+    kind: "transaction_note",
+    dedupeKey: `tx-note:${transactionId}`,
+    title: `${actionLabel} ${toman(parsed.amount)} تومان${bankLabel}`,
+    body: "این تراکنش بابت چی بود؟ لمس کن تا سریع ثبت بشه.",
+    tag: `tx-note-${transactionId}`,
+    url: `/?tx=${transactionId}`,
+  });
+}
+
 export async function handler(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: cors });
@@ -109,6 +138,9 @@ export async function handler(request: Request): Promise<Response> {
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     const deviceTime = typeof body?.device_time === "string" ? body.device_time : undefined;
     const providedBank = typeof body?.bank_name === "string" ? body.bank_name : undefined;
+    const userNote = typeof body?.note === "string"
+      ? body.note.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 140)
+      : "";
     if (!message) return json({ ok: false, error: "missing_message" }, 400);
 
     const normalized = normalizeDigits(message);
@@ -187,7 +219,7 @@ export async function handler(request: Request): Promise<Response> {
       type: parsed.type,
       amount: parsed.amount,
       currency: parsed.currency,
-      description: parsed.description,
+      description: userNote || parsed.description,
       from_card: parsed.fromCard,
       to_card: parsed.toCard,
       transaction_time: parsed.transactionTime,
@@ -249,6 +281,14 @@ export async function handler(request: Request): Promise<Response> {
       EdgeRuntime.waitUntil(
         maybeNotifyDailyLimit(tokenRow.user_id, parsed.transactionTime).catch((error) =>
           console.error("daily_limit_notification_failed", error),
+        ),
+      );
+    }
+
+    if (!userNote) {
+      EdgeRuntime.waitUntil(
+        maybeNotifyTransactionNote(tokenRow.user_id, inserted.id, parsed).catch((error) =>
+          console.error("transaction_note_notification_failed", error),
         ),
       );
     }

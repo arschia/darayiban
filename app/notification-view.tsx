@@ -89,6 +89,12 @@ export function NotificationView({
             <div><input dir="ltr" name="daily_summary_time" type="time" defaultValue={(preferences?.daily_summary_time ?? "21:00").slice(0, 5)} /><em>به وقت ایران</em></div>
           </label>
 
+          <label className="notification-rule">
+            <span className="rule-icon"><Bell size={20} /></span>
+            <span className="rule-copy"><strong>پرسش سریع بابت تراکنش جدید</strong><small>وقتی تراکنش پیامکی جدیدی ثبت شود، نوتیف بفرستد تا با یک لمس توضیحش را بنویسی.</small></span>
+            <input name="transaction_prompt_enabled" type="checkbox" defaultChecked={preferences?.transaction_prompt_enabled ?? true} />
+          </label>
+
           <button className="primary-button form-submit" type="submit" disabled={saving}>
             {saving ? "در حال ذخیره..." : "ذخیره تنظیمات اعلان"}
           </button>
