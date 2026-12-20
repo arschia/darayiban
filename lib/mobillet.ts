@@ -28,6 +28,59 @@ export type MobilletSession = {
   cookies?: Record<string, string>;
 };
 
+export type MobilletDeposit = {
+  id?: number;
+  number: string;
+  title?: string;
+  label?: string;
+  balance?: number | null;
+  currency?: string;
+  iban?: string;
+  depositStatus?: string;
+  card?: {
+    pan?: string;
+    securePan?: string;
+    balance?: number | null;
+    cardStatus?: string;
+  };
+};
+
+export type MobilletBalanceRecord = {
+  bank_name: "سامان";
+  deposit_number: string;
+  account_hint: string;
+  title: string;
+  balance_irr: number;
+  currency: "IRR";
+  reported_at: string;
+};
+
+export type MobilletTransactionElement = {
+  id?: string | number;
+  title?: string;
+  amount?: number;
+  currency?: string;
+  persianDate?: string;
+  longDate?: number;
+  isWithdrawal?: boolean;
+  description?: string;
+  branch?: string | null;
+  detail?: {
+    withdrawal?: boolean;
+    referralNumber?: string;
+    paymentNumber?: string;
+  };
+};
+
+export type MobilletTransactionPage = {
+  elements?: MobilletTransactionElement[];
+  hasNext?: boolean;
+  hasPrevious?: boolean;
+  numberOfElements?: number;
+  page?: number;
+  limit?: number;
+};
+
 export type NormalizedTransactionRow = {
   type: "deposit" | "withdrawal";
   amount: number;
@@ -307,51 +360,222 @@ export async function configureMobillet(session: MobilletSession, fetchImpl?: ty
   session.encryption = { secret, publicKey: data.publicKey };
 }
 
-export function normalizeMobilletTransaction(
-  raw: Record<string, unknown>,
-  depositNumber?: string,
-): NormalizedTransactionRow | null {
-  const id = raw.id ?? raw.transactionId ?? raw.referenceNumber;
-  if (id === undefined || id === null || String(id).trim() === "") return null;
-
-  const rawAmount = Number(raw.amount ?? raw.transactionAmount ?? 0);
-  if (!Number.isFinite(rawAmount) || rawAmount === 0) return null;
-
-  const kindText = String(raw.type ?? raw.transactionType ?? raw.depositOrWithdrawal ?? "").toUpperCase();
-  const isDeposit =
-    kindText.includes("DEPOSIT") ||
-    kindText.includes("CREDIT") ||
-    raw.isDeposit === true ||
-    (rawAmount > 0 && !kindText.includes("WITHDRAW") && !kindText.includes("DEBIT"));
-  const type: "deposit" | "withdrawal" = isDeposit ? "deposit" : "withdrawal";
-
-  const rawDate = raw.date ?? raw.transactionDate ?? raw.createdAt ?? raw.timestamp;
-  let transactionTime: string;
-  if (typeof rawDate === "number" && Number.isFinite(rawDate)) {
-    transactionTime = new Date(rawDate < 1e12 ? rawDate * 1000 : rawDate).toISOString();
-  } else if (typeof rawDate === "string" && !Number.isNaN(Date.parse(rawDate))) {
-    transactionTime = new Date(rawDate).toISOString();
-  } else {
-    transactionTime = new Date().toISOString();
+function jalaliToGregorian(jy: number, jm: number, jd: number) {
+  let y = jy + 1595;
+  let days =
+    -355668 +
+    365 * y +
+    Math.floor(y / 33) * 8 +
+    Math.floor(((y % 33) + 3) / 4) +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  let gy = 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    days--;
+    gy += 100 * Math.floor(days / 36524);
+    days %= 36524;
+    if (days >= 365) days++;
   }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  const gd = days + 1;
+  const leap = (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0;
+  const monthDays = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 1;
+  let day = gd;
+  while (gm <= 12 && day > monthDays[gm]) {
+    day -= monthDays[gm];
+    gm++;
+  }
+  return { gy, gm, gd: day };
+}
 
-  const desc = [raw.description, raw.note, raw.title, raw.trackerId ? `پیگیری: ${raw.trackerId}` : ""]
-    .map((part) => (typeof part === "string" ? part.trim() : ""))
-    .filter(Boolean)
+export function jalaliMonthToEpochRange(jalaliYear: number, jalaliMonth: number): {
+  fromDate: number;
+  toDate: number;
+} {
+  if (!Number.isInteger(jalaliYear) || jalaliYear < 1380 || jalaliYear > 1500) {
+    throw new MobilletError("سال شمسی نامعتبر است.", 400);
+  }
+  if (!Number.isInteger(jalaliMonth) || jalaliMonth < 1 || jalaliMonth > 12) {
+    throw new MobilletError("ماه شمسی نامعتبر است.", 400);
+  }
+  const start = jalaliToGregorian(jalaliYear, jalaliMonth, 1);
+  const nextYear = jalaliMonth === 12 ? jalaliYear + 1 : jalaliYear;
+  const nextMonth = jalaliMonth === 12 ? 1 : jalaliMonth + 1;
+  const nextStart = jalaliToGregorian(nextYear, nextMonth, 1);
+
+  const startIso = `${start.gy}-${String(start.gm).padStart(2, "0")}-${String(start.gd).padStart(2, "0")}T00:00:00+03:30`;
+  const endIso = `${nextStart.gy}-${String(nextStart.gm).padStart(2, "0")}-${String(nextStart.gd).padStart(2, "0")}T00:00:00+03:30`;
+  return {
+    fromDate: Math.floor(Date.parse(startIso) / 1000),
+    toDate: Math.floor(Date.parse(endIso) / 1000) - 1,
+  };
+}
+
+function parsePersianDateToIso(persianDate: unknown): string | null {
+  if (typeof persianDate !== "string") return null;
+  const normalized = normalizeDigits(persianDate.trim());
+  const match = normalized.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!match) return null;
+  const { gy, gm, gd } = jalaliToGregorian(Number(match[1]), Number(match[2]), Number(match[3]));
+  const hh = String(Number(match[4] ?? 12)).padStart(2, "0");
+  const mm = String(Number(match[5] ?? 0)).padStart(2, "0");
+  const ss = String(Number(match[6] ?? 0)).padStart(2, "0");
+  const iso = `${gy}-${String(gm).padStart(2, "0")}-${String(gd).padStart(2, "0")}T${hh}:${mm}:${ss}+03:30`;
+  const ts = Date.parse(iso);
+  return Number.isNaN(ts) ? null : new Date(ts).toISOString();
+}
+
+export function extractMobilletBalance(
+  deposit: MobilletDeposit,
+  reportedAt = new Date().toISOString(),
+): MobilletBalanceRecord | null {
+  if (!deposit?.number) return null;
+  const rawBalance = deposit.balance;
+  if (typeof rawBalance !== "number" || !Number.isFinite(rawBalance)) return null;
+  const pan = deposit.card?.pan ?? deposit.card?.securePan ?? "";
+  const panDigits = pan.replace(/\D/g, "");
+  const accountHint = panDigits.length >= 4 ? panDigits.slice(-4) : deposit.number;
+  return {
+    bank_name: "سامان",
+    deposit_number: deposit.number,
+    account_hint: accountHint,
+    title: (deposit.title || deposit.label || deposit.number).trim(),
+    balance_irr: Math.round(rawBalance),
+    currency: "IRR",
+    reported_at: reportedAt,
+  };
+}
+
+export function normalizeMobilletTransaction(
+  raw: MobilletTransactionElement,
+  depositNumber?: string,
+  accountHint?: string,
+): NormalizedTransactionRow | null {
+  if (!raw || typeof raw !== "object") return null;
+
+  const isWithdrawal =
+    typeof raw.isWithdrawal === "boolean"
+      ? raw.isWithdrawal
+      : typeof raw.detail?.withdrawal === "boolean"
+        ? raw.detail.withdrawal
+        : null;
+  if (isWithdrawal === null) return null;
+
+  const rawAmount = Number(raw.amount ?? 0);
+  if (!Number.isFinite(rawAmount) || rawAmount <= 0) return null;
+
+  let transactionTime: string | null = null;
+  if (typeof raw.longDate === "number" && Number.isFinite(raw.longDate)) {
+    const ms = raw.longDate < 1e12 ? raw.longDate * 1000 : raw.longDate;
+    transactionTime = new Date(ms).toISOString();
+  } else {
+    transactionTime = parsePersianDateToIso(raw.persianDate);
+  }
+  if (!transactionTime) return null;
+
+  const type: "deposit" | "withdrawal" = isWithdrawal ? "withdrawal" : "deposit";
+  const rawId = raw.id !== undefined && raw.id !== null ? String(raw.id).trim() : "";
+  const externalRef = rawId
+    ? `mobillet:${rawId}`
+    : `mobillet:h_${crypto
+        .createHash("sha256")
+        .update(
+          [
+            depositNumber ?? "",
+            transactionTime,
+            Math.round(rawAmount),
+            type,
+            String(raw.title ?? ""),
+            String(raw.description ?? ""),
+          ].join("|"),
+        )
+        .digest("hex")
+        .slice(0, 16)}`;
+
+  const desc = [raw.description, raw.title]
+    .map((part) => (typeof part === "string" ? part.replace(/[\u0000-\u001f\u007f]/g, " ").trim() : ""))
+    .filter((part, idx, arr) => part.length > 0 && arr.indexOf(part) === idx)
     .join(" — ");
+
+  const cardOrDeposit = accountHint ?? depositNumber ?? null;
 
   return {
     type,
-    amount: Math.abs(Math.round(rawAmount)),
+    amount: Math.round(rawAmount),
     currency: "IRR",
     description: desc || (type === "deposit" ? "واریز موبایلت سامان" : "برداشت موبایلت سامان"),
-    from_card: type === "withdrawal" ? (depositNumber ?? null) : null,
-    to_card: type === "deposit" ? (depositNumber ?? null) : null,
+    from_card: type === "withdrawal" ? cardOrDeposit : null,
+    to_card: type === "deposit" ? cardOrDeposit : null,
     transaction_time: transactionTime,
     category: "سایر",
     tags: ["موبایلت"],
     bank_name: "سامان",
     source: "import",
-    external_ref: `mobillet:${String(id).trim()}`,
+    external_ref: externalRef,
   };
+}
+
+export async function fetchMobilletTransactionsRange(
+  session: MobilletSession,
+  options: {
+    depositNumber: string;
+    accountHint?: string;
+    fromDate?: number;
+    toDate?: number;
+    startPage?: number;
+    pageSize?: number;
+    maxPages?: number;
+    delayMs?: number;
+    fetchImpl?: typeof fetch;
+    baseUrl?: string;
+  },
+): Promise<{ transactions: NormalizedTransactionRow[]; pagesFetched: number; truncated: boolean }> {
+  const size = Math.min(100, Math.max(1, options.pageSize ?? 50));
+  const startPage = Math.max(0, options.startPage ?? 0);
+  const maxPages = Math.min(30, Math.max(1, options.maxPages ?? 15));
+  const delayMs = options.delayMs ?? 1050;
+  const collected: NormalizedTransactionRow[] = [];
+  const seen = new Set<string>();
+  let page = startPage;
+  let pagesFetched = 0;
+  let truncated = false;
+
+  while (pagesFetched < maxPages) {
+    if (pagesFetched > 0 && delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    const data = await mobilletRequest<MobilletTransactionPage>(session, "transactions", {
+      query: {
+        depositNumber: options.depositNumber,
+        page,
+        size,
+        fromDate: options.fromDate,
+        toDate: options.toDate,
+      },
+      fetchImpl: options.fetchImpl,
+      baseUrl: options.baseUrl,
+    });
+    const elements = Array.isArray(data.elements) ? data.elements : [];
+    for (const row of elements) {
+      const normalized = normalizeMobilletTransaction(row, options.depositNumber, options.accountHint);
+      if (normalized && !seen.has(normalized.external_ref)) {
+        seen.add(normalized.external_ref);
+        collected.push(normalized);
+      }
+    }
+    page++;
+    pagesFetched++;
+    const hasMore = data.hasNext === true && elements.length > 0;
+    if (!hasMore) break;
+    if (pagesFetched >= maxPages) truncated = true;
+  }
+
+  return { transactions: collected, pagesFetched, truncated };
 }

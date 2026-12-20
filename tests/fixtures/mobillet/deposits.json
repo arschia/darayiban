@@ -1,0 +1,48 @@
+{
+  "deposits": [
+    {
+      "balance": 12500000,
+      "bank": {
+        "id": 1,
+        "name": "سامان",
+        "logoUrl": "https://example.invalid/asset",
+        "identifier": "SAMAN",
+        "ibanId": "IRXXXXXXXXXXXXXXXXXXXX0001",
+        "largeLogoUrl": "https://example.invalid/asset",
+        "requiredOtp": false
+      },
+      "card": {
+        "balance": 12500000,
+        "cardStatus": "OK",
+        "cardType": "DEBIT",
+        "currency": "ریال",
+        "eBankingConnected": true,
+        "expireDate": "140801",
+        "fullName": "کاربر نمونه",
+        "id": 1,
+        "pan": "XXXXXXXXXXXX4444",
+        "securePan": "XXXX-XXXX-XXXX-4444"
+      },
+      "createdDate": 1777948000000,
+      "currency": "ریال",
+      "depositStatus": "OPEN",
+      "depositType": {
+        "code": "000001",
+        "title": "کوتاه مدت"
+      },
+      "favorite": true,
+      "iban": "IRXXXXXXXXXXXXXXXXXXXX0001",
+      "id": 1,
+      "isFavorite": true,
+      "label": "سپرده نمونه",
+      "number": "100-200-1000001-1",
+      "title": "سپرده کوتاه مدت نمونه"
+    }
+  ],
+  "logLevel": "INFO",
+  "status": {
+    "code": 0,
+    "message": "",
+    "name": "OK"
+  }
+}

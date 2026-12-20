@@ -1,0 +1,27 @@
+{
+  "elements": [
+    {
+      "id": "id_tx_withdrawal_fee",
+      "title": "کارمزد بانکی",
+      "amount": 12000,
+      "currency": "ریال",
+      "persianDate": "۱۴۰۴/۰۹/۰۱ ۱۰:۰۰:۰۰",
+      "longDate": 1763706600000,
+      "isWithdrawal": true,
+      "description": "کارمزد خدمات نمونه",
+      "branch": "مرکزی"
+    }
+  ],
+  "hasNext": false,
+  "hasPrevious": true,
+  "logLevel": "INFO",
+  "numberOfElements": 1,
+  "status": {
+    "code": 0,
+    "message": "",
+    "name": "OK"
+  },
+  "depositNumber": "100-200-1000001-1",
+  "page": 1,
+  "limit": 20
+}

@@ -1,0 +1,49 @@
+{
+  "elements": [
+    {
+      "id": "id_tx_withdrawal_bill",
+      "title": "پرداخت قبض",
+      "amount": 806740,
+      "currency": "ریال",
+      "persianDate": "۱۴۰۴/۰۹/۱۵ ۱۲:۳۰:۰۰",
+      "longDate": 1764925200000,
+      "isWithdrawal": true,
+      "description": "پرداخت قبوض از اینترنت نمونه",
+      "branch": "مرکزی"
+    },
+    {
+      "id": "id_tx_withdrawal_pos",
+      "title": "سوپر مارکت",
+      "amount": 850000,
+      "currency": "ریال",
+      "persianDate": "۱۴۰۴/۰۹/۱۴ ۱۸:۱۵:۰۰",
+      "longDate": 1764859500000,
+      "isWithdrawal": true,
+      "description": "خرید کالا و خدمات از پایانه فروش نمونه",
+      "branch": "تهران"
+    },
+    {
+      "id": "id_tx_deposit_transfer",
+      "title": "دریافت از کارت",
+      "amount": 8000000,
+      "currency": "ریال",
+      "persianDate": "۱۴۰۴/۰۹/۱۰ ۰۹:۰۰:۰۰",
+      "longDate": 1764480600000,
+      "isWithdrawal": false,
+      "description": "انتقال از اینترنت نمونه",
+      "branch": "الکترونیک"
+    }
+  ],
+  "hasNext": true,
+  "hasPrevious": false,
+  "logLevel": "INFO",
+  "numberOfElements": 3,
+  "status": {
+    "code": 0,
+    "message": "",
+    "name": "OK"
+  },
+  "depositNumber": "100-200-1000001-1",
+  "page": 0,
+  "limit": 20
+}

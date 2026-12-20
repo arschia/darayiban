@@ -4,17 +4,20 @@ import { supabase } from "../../../lib/supabase";
 import {
   MOBILLET_APP_VERSION,
   MOBILLET_COOKIE_NAME,
+  MobilletDeposit,
   MobilletError,
   MobilletSession,
   configureMobillet,
   createEmptySession,
   decodeSessionCookie,
   encodeSessionCookie,
+  extractMobilletBalance,
+  fetchMobilletTransactionsRange,
   getSessionState,
   isMobilletWebEnabled,
+  jalaliMonthToEpochRange,
   mobilletRequest,
   normalizeDigits,
-  normalizeMobilletTransaction,
   redactSecrets,
   requireCookieSecretKey,
   sealPassword,
@@ -44,8 +47,13 @@ const ActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("transactions"),
     depositNumber: z.string().min(1).max(64),
+    accountHint: z.string().max(64).optional(),
     page: z.number().int().min(0).max(50).default(0),
-    size: z.number().int().min(1).max(100).default(30),
+    size: z.number().int().min(1).max(100).default(50),
+    jalaliYear: z.number().int().min(1380).max(1500).optional(),
+    jalaliMonth: z.number().int().min(1).max(12).optional(),
+    days: z.number().int().min(1).max(365).optional(),
+    fetchAll: z.boolean().default(false),
   }),
   z.object({ action: z.literal("logout") }),
 ]);
@@ -242,32 +250,47 @@ export async function POST(request: NextRequest) {
     }
 
     if (input.action === "accounts") {
-      const data = await mobilletRequest<{ deposits?: unknown[] }>(session, "account/deposits");
+      const data = await mobilletRequest<{ deposits?: MobilletDeposit[] }>(session, "account/deposits");
+      const deposits = Array.isArray(data.deposits) ? data.deposits : [];
+      const balances = deposits
+        .map((deposit) => extractMobilletBalance(deposit))
+        .filter((item): item is NonNullable<typeof item> => item !== null);
       const res = NextResponse.json({
         ok: true,
-        deposits: Array.isArray(data.deposits) ? data.deposits : [],
+        deposits,
+        balances,
       });
       setCookie(res, session);
       return res;
     }
 
     if (input.action === "transactions") {
-      const data = await mobilletRequest<{ elements?: Array<Record<string, unknown>> }>(session, "transactions", {
-        query: {
-          depositNumber: input.depositNumber,
-          page: input.page,
-          size: input.size,
-        },
+      let fromDate: number | undefined;
+      let toDate: number | undefined;
+      if (input.jalaliYear && input.jalaliMonth) {
+        ({ fromDate, toDate } = jalaliMonthToEpochRange(input.jalaliYear, input.jalaliMonth));
+      } else if (input.days) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        fromDate = nowSec - input.days * 86400;
+        toDate = nowSec;
+      }
+
+      const result = await fetchMobilletTransactionsRange(session, {
+        depositNumber: input.depositNumber,
+        accountHint: input.accountHint,
+        fromDate,
+        toDate,
+        startPage: input.fetchAll || fromDate !== undefined ? 0 : input.page,
+        pageSize: input.size,
+        maxPages: input.fetchAll || fromDate !== undefined ? 10 : 1,
       });
-      const elements = Array.isArray(data.elements) ? data.elements : [];
-      const transactions = elements
-        .map((row) => normalizeMobilletTransaction(row, input.depositNumber))
-        .filter((row): row is NonNullable<typeof row> => row !== null);
       const res = NextResponse.json({
         ok: true,
         depositNumber: input.depositNumber,
-        count: transactions.length,
-        transactions,
+        count: result.transactions.length,
+        pagesFetched: result.pagesFetched,
+        truncated: result.truncated,
+        transactions: result.transactions,
       });
       setCookie(res, session);
       return res;

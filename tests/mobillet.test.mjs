@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   ALLOWED_UPSTREAM_GETS,
@@ -7,8 +8,11 @@ import {
   createEmptySession,
   decodeSessionCookie,
   encodeSessionCookie,
+  extractMobilletBalance,
+  fetchMobilletTransactionsRange,
   getSessionState,
   isMobilletWebEnabled,
+  jalaliMonthToEpochRange,
   mobilletRequest,
   normalizeDigits,
   normalizeMobilletTransaction,
@@ -186,14 +190,61 @@ test("redacts sensitive values and normalizes Saman bank_name", () => {
   assert.doesNotMatch(redacted, /1111222233334444/);
   assert.doesNotMatch(redacted, /IR\d{24}/);
   assert.doesNotMatch(redacted, /[\r\n]/);
+});
 
-  const withdrawal = normalizeMobilletTransaction(
-    { id: 99123, amount: -250000, type: "WITHDRAW", description: "خرید", date: 1700000000 },
-    "123-456-789-1",
+test("normalizes Mobillet fixtures strictly using isWithdrawal, longDate, and extracts live balances", async () => {
+  const depositsFixture = JSON.parse(
+    await readFile(new URL("./fixtures/mobillet/deposits.json", import.meta.url), "utf8"),
   );
-  assert.equal(withdrawal.bank_name, "سامان");
-  assert.equal(withdrawal.currency, "IRR");
-  assert.equal(withdrawal.source, "import");
-  assert.equal(withdrawal.external_ref, "mobillet:99123");
+  const page0Fixture = JSON.parse(
+    await readFile(new URL("./fixtures/mobillet/transactions-page-0.json", import.meta.url), "utf8"),
+  );
+  const page1Fixture = JSON.parse(
+    await readFile(new URL("./fixtures/mobillet/transactions-page-1.json", import.meta.url), "utf8"),
+  );
+
+  const balance = extractMobilletBalance(depositsFixture.deposits[0], "2026-12-20T00:00:00.000Z");
+  assert.equal(balance.bank_name, "سامان");
+  assert.equal(balance.account_hint, "4444");
+  assert.equal(balance.balance_irr, 12500000);
+  assert.equal(balance.currency, "IRR");
+
+  // Multi-page pagination fetches page 0 and page 1 and respects isWithdrawal
+  const session = { ...createEmptySession(), accessToken: "tok" };
+  const result = await fetchMobilletTransactionsRange(session, {
+    depositNumber: depositsFixture.deposits[0].number,
+    accountHint: balance.account_hint,
+    delayMs: 0,
+    fetchImpl: async (url) => {
+      const page = new URL(String(url)).searchParams.get("page");
+      const body = page === "1" ? page1Fixture : page0Fixture;
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  assert.equal(result.pagesFetched, 2);
+  assert.equal(result.truncated, false);
+  assert.equal(result.transactions.length, 4);
+  assert.equal(result.transactions[0].type, "withdrawal");
+  assert.equal(result.transactions[0].amount, 806740);
+  assert.equal(result.transactions[0].from_card, "4444");
+  assert.equal(result.transactions[2].type, "deposit");
+  assert.equal(result.transactions[2].to_card, "4444");
+  assert.equal(result.transactions[3].external_ref, "mobillet:id_tx_withdrawal_fee");
+
+  // Missing isWithdrawal must return null (never guess positive amount as deposit)
+  assert.equal(
+    normalizeMobilletTransaction({ id: "x", amount: 50000, longDate: 1764925200000 }),
+    null,
+  );
+
+  // Jalali Azar 1405 range in Tehran (+03:30)
+  const azar = jalaliMonthToEpochRange(1405, 9);
+  assert.equal(new Date(azar.fromDate * 1000).toISOString(), "2026-11-21T20:30:00.000Z");
+  assert.equal(new Date((azar.toDate + 1) * 1000).toISOString(), "2026-12-21T20:30:00.000Z");
+
   assert.equal(normalizeDigits("۱۲۳۴٥٦"), "123456");
 });
