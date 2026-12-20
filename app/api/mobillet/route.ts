@@ -236,10 +236,26 @@ export async function POST(request: NextRequest) {
     }
 
     if (input.action === "request_otp") {
-      await mobilletRequest(session, "verification/generate-code", {
-        method: "POST",
-        body: { reason: "VERIFY_MOBILE_NUMBER" },
-      });
+      try {
+        await mobilletRequest(session, "verification/generate-code", {
+          method: "POST",
+          body: { reason: "VERIFY_MOBILE_NUMBER" },
+        });
+      } catch (otpError) {
+        if (otpError instanceof MobilletError && otpError.code === -400) {
+          const res = NextResponse.json(
+            {
+              ok: false,
+              code: -400,
+              error: "کد تایید پیامکی همین اواخر ارسال شده است؛ همان کد پیامک‌شده را وارد کن یا ۲ دقیقه صبر کن و دوباره «ارسال مجدد کد» را بزن.",
+            },
+            { status: 429 },
+          );
+          setCookie(res, session);
+          return res;
+        }
+        throw otpError;
+      }
       const res = NextResponse.json({ ok: true, otpSent: true });
       setCookie(res, session);
       return res;
@@ -291,15 +307,17 @@ export async function POST(request: NextRequest) {
         accountHint: input.accountHint,
         fromDate,
         toDate,
-        startPage: input.fetchAll || fromDate !== undefined ? 0 : input.page,
+        startPage: input.fetchAll ? 0 : input.page,
         pageSize: input.size,
-        maxPages: input.fetchAll || fromDate !== undefined ? 10 : 1,
+        maxPages: input.fetchAll ? 10 : 1,
       });
       const res = NextResponse.json({
         ok: true,
         depositNumber: input.depositNumber,
+        page: input.fetchAll ? 0 : input.page,
         count: result.transactions.length,
         pagesFetched: result.pagesFetched,
+        hasNext: result.hasNext,
         truncated: result.truncated,
         transactions: result.transactions,
       });

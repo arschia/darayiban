@@ -169,6 +169,7 @@ export function MobilletPanel({
   const [bridgeToken, setBridgeToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progressText, setProgressText] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -354,34 +355,89 @@ export function MobilletPanel({
     }
   }
 
+  async function callApiWithRetry(payload: Record<string, unknown>) {
+    try {
+      return await callApi(payload);
+    } catch (firstErr) {
+      const msg = firstErr instanceof Error ? firstErr.message : "";
+      // Retry once politely only on transient gateway/network disconnects, never on auth/OTP rejections.
+      if (!msg.includes("برقرار نشد")) throw firstErr;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return callApi(payload);
+    }
+  }
+
   async function handleSync() {
     setBusy(true);
     setMessage(null);
+    setProgressText("در حال دریافت موجودی زنده و لیست حساب‌ها...");
     try {
-      const data = await callApi({
-        action: "sync",
-        ...(selectedDeposit && selectedDeposit !== "__all__" ? { depositNumber: selectedDeposit } : {}),
-        ...(rangeMode === "month"
-          ? { jalaliYear: selectedYear, jalaliMonth: selectedMonth }
-          : { days: 30 }),
-      });
-
-      const fetchedDeposits = (Array.isArray(data.deposits) ? data.deposits : []) as Deposit[];
+      const accData = await callApiWithRetry({ action: "accounts" });
+      const fetchedDeposits = (Array.isArray(accData.deposits) ? accData.deposits : []) as Deposit[];
+      const balances = (Array.isArray(accData.balances) ? accData.balances : []) as MobilletBalancePayload[];
       if (fetchedDeposits.length) setDeposits(fetchedDeposits);
 
-      const rows = (Array.isArray(data.transactions) ? data.transactions : []) as SyncedTransaction[];
-      const balances = (Array.isArray(data.balances) ? data.balances : []) as MobilletBalancePayload[];
-      setPreviewRows(rows);
+      const targetDeposits = selectedDeposit && selectedDeposit !== "__all__"
+        ? fetchedDeposits.filter((item) => item.number === selectedDeposit)
+        : fetchedDeposits.filter((item) => Boolean(item.number));
+
+      if (!targetDeposits.length) {
+        throw new Error("حساب بانکی فعالی برای همگام‌سازی پیدا نشد.");
+      }
+
+      const rangeParams = rangeMode === "month"
+        ? { jalaliYear: selectedYear, jalaliMonth: selectedMonth }
+        : { days: 30 };
+
+      const collected: SyncedTransaction[] = [];
+      const seen = new Set<string>();
+      const MAX_PAGES = 15;
+
+      for (let dIdx = 0; dIdx < targetDeposits.length; dIdx++) {
+        const deposit = targetDeposits[dIdx];
+        if (!deposit.number) continue;
+        const panDigits = (deposit.card?.pan ?? deposit.card?.securePan ?? "").replace(/\D/g, "");
+        const accountHint = panDigits.length >= 4 ? panDigits.slice(-4) : deposit.number;
+
+        for (let page = 0; page < MAX_PAGES; page++) {
+          if (dIdx > 0 || page > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 1050));
+          }
+          setProgressText(
+            `در حال دریافت صفحه ${(page + 1).toLocaleString("fa-IR")}... (${collected.length.toLocaleString("fa-IR")} تراکنش تا الان)`,
+          );
+          const pageData = await callApiWithRetry({
+            action: "transactions",
+            depositNumber: deposit.number,
+            accountHint,
+            page,
+            size: 100,
+            fetchAll: false,
+            ...rangeParams,
+          });
+          const pageRows = (Array.isArray(pageData.transactions) ? pageData.transactions : []) as SyncedTransaction[];
+          for (const row of pageRows) {
+            if (!seen.has(row.external_ref)) {
+              seen.add(row.external_ref);
+              collected.push(row);
+            }
+          }
+          if (!pageData.hasNext || pageRows.length === 0) break;
+        }
+      }
+
+      setPreviewRows(collected);
 
       if (testMode || !userId) {
         setMessage({
           type: "success",
-          text: `${rows.length.toLocaleString("fa-IR")} تراکنش و ${balances.length.toLocaleString("fa-IR")} موجودی خوانده شد (حالت تست).`,
+          text: `${collected.length.toLocaleString("fa-IR")} تراکنش و ${balances.length.toLocaleString("fa-IR")} موجودی خوانده شد (حالت تست).`,
         });
         return;
       }
 
-      const summary = await persistViaBankSyncEdge(userId, rows, balances);
+      setProgressText(`در حال ثبت ${collected.length.toLocaleString("fa-IR")} تراکنش و موجودی زنده در دارایی‌بان...`);
+      const summary = await persistViaBankSyncEdge(userId, collected, balances);
       await onSynced();
       await loadSyncTelemetry();
 
@@ -394,13 +450,14 @@ export function MobilletPanel({
 
       setMessage({
         type: "success",
-        text: rows.length || summary.balancesUpdated
+        text: collected.length || summary.balancesUpdated
           ? `همگام‌سازی انجام شد: ${parts.join(" • ")}.`
           : "در این بازه تراکنش جدیدی پیدا نشد.",
       });
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "همگام‌سازی انجام نشد." });
     } finally {
+      setProgressText(null);
       setBusy(false);
     }
   }
@@ -597,7 +654,7 @@ export function MobilletPanel({
                 <button className="primary-button small" disabled={busy} onClick={() => void handleSync()} type="button">
                   <RefreshCw size={16} className={busy ? "spin" : ""} />
                   {busy
-                    ? "در حال دریافت و ثبت..."
+                    ? (progressText ?? "در حال دریافت و ثبت...")
                     : rangeMode === "month"
                       ? `همگام‌سازی کامل ${selectedMonthName} ${selectedYear.toLocaleString("fa-IR")} + موجودی زنده`
                       : "همگام‌سازی ۳۰ روز اخیر + موجودی زنده"}

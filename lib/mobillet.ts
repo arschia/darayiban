@@ -280,6 +280,10 @@ export async function mobilletRequest<T = Record<string, unknown>>(
   if (bridgeSecret && baseOrigin !== defaultOrigin) {
     headers["x-bridge-key"] = bridgeSecret;
   }
+  if (baseOrigin !== defaultOrigin) {
+    // Open a fresh socket per cross-region gateway request so idle/half-closed NAT sockets never stall.
+    headers.connection = "close";
+  }
   const cookies = session.cookies ?? {};
   if (Object.keys(cookies).length) {
     headers.cookie = Object.entries(cookies)
@@ -585,7 +589,7 @@ export async function fetchMobilletTransactionsRange(
     fetchImpl?: typeof fetch;
     baseUrl?: string;
   },
-): Promise<{ transactions: NormalizedTransactionRow[]; pagesFetched: number; truncated: boolean }> {
+): Promise<{ transactions: NormalizedTransactionRow[]; pagesFetched: number; truncated: boolean; hasNext: boolean }> {
   const size = Math.min(100, Math.max(1, options.pageSize ?? 50));
   const startPage = Math.max(0, options.startPage ?? 0);
   const maxPages = Math.min(30, Math.max(1, options.maxPages ?? 15));
@@ -595,6 +599,7 @@ export async function fetchMobilletTransactionsRange(
   let page = startPage;
   let pagesFetched = 0;
   let truncated = false;
+  let lastHasNext = false;
 
   while (pagesFetched < maxPages) {
     if (pagesFetched > 0 && delayMs > 0) {
@@ -622,9 +627,10 @@ export async function fetchMobilletTransactionsRange(
     page++;
     pagesFetched++;
     const hasMore = data.hasNext === true && elements.length > 0;
+    lastHasNext = hasMore;
     if (!hasMore) break;
     if (pagesFetched >= maxPages) truncated = true;
   }
 
-  return { transactions: collected, pagesFetched, truncated };
+  return { transactions: collected, pagesFetched, truncated, hasNext: lastHasNext };
 }
