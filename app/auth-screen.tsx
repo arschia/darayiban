@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, RefreshCw, ShieldCheck, UserRound } from "lucide-react";
-import { FormEvent, useEffect, useState, useSyncExternalStore } from "react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, RefreshCw, ShieldCheck, UserRound } from "lucide-react";
+import { FormEvent, useEffect, useState } from "react";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { isNativeAndroidApp } from "../lib/android-sms";
@@ -21,13 +21,7 @@ function GoogleIcon() {
   );
 }
 
-const emptySubscribe = () => () => {};
-const isTestHostname = () => {
-  const host = window.location.hostname;
-  return host === "localhost" || host === "127.0.0.1" || (host.endsWith(".vercel.app") && host !== "selfmali.vercel.app");
-};
-
-export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) {
+export function AuthScreen({ onBack }: { onBack?: () => void }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -38,7 +32,6 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
   const [googleLoading, setGoogleLoading] = useState(false);
   const [pendingEmail, setPendingEmail] = useState("");
   const [resending, setResending] = useState(false);
-  const showMobilletTest = useSyncExternalStore(emptySubscribe, isTestHostname, () => false);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
   useEffect(() => {
@@ -295,9 +288,10 @@ export function AuthScreen({ onTestMobillet }: { onTestMobillet?: () => void }) 
           )}
 
           <p className="auth-terms">با ورود یا ساخت حساب، نگهداری امن و شخصی اطلاعات مالی خودت را می‌پذیری.</p>
-          {showMobilletTest && onTestMobillet && (
-            <button className="auth-test-btn" onClick={onTestMobillet} type="button">
-              ورود آزمایشی (فقط تست موبایلت سامان)
+          {onBack && (
+            <button className="auth-back-home" onClick={onBack} type="button">
+              <ArrowRight size={16} />
+              <span>بازگشت به صفحه اصلی</span>
             </button>
           )}
         </div>

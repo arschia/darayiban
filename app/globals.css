@@ -685,24 +685,22 @@ option {
   text-align: center;
 }
 
-.auth-test-btn {
-  width: 100%;
-  margin-top: 0.75rem;
-  height: 2.75rem;
-  display: flex;
+.auth-back-home {
+  margin: 0.75rem auto 0;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  border-radius: 0.85rem;
-  border: 1px solid #30415f;
-  background: rgba(13, 21, 46, 0.8);
+  gap: 0.4rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
   color: #9eaeff;
-  font-size: 0.86rem;
-  font-weight: 650;
+  font-size: 0.88rem;
+  font-weight: 620;
+  padding: 0.35rem;
 }
 
-.auth-test-btn:hover {
-  border-color: #7584ff;
+.auth-back-home:hover {
   color: #ffffff;
 }
 

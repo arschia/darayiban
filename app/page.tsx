@@ -2,11 +2,12 @@
 
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import { isNativeAndroidApp } from "../lib/android-sms";
+import { supabase } from "../lib/supabase";
 import { AuthScreen } from "./auth-screen";
 import { BrandMark } from "./brand-mark";
 import { FinanceApp } from "./finance-app";
-import { MobilletPanel } from "./mobillet-panel";
-import { supabase } from "../lib/supabase";
+import { LandingPage } from "./landing-page";
 
 function SplashScreen() {
   return (
@@ -21,14 +22,20 @@ function SplashScreen() {
 export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mobilletTest, setMobilletTest] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
 
   useEffect(() => {
     (window as Window & { __hydrated?: boolean }).__hydrated = true;
     document.getElementById("darayiban-boot-watchdog")?.remove();
+
+    const shouldOpenAuth = () =>
+      isNativeAndroidApp() || new URLSearchParams(window.location.search).get("auth") === "1";
+
     let active = true;
     const timeout = window.setTimeout(() => {
-      if (active) setLoading(false);
+      if (!active) return;
+      if (shouldOpenAuth()) setShowAuth(true);
+      setLoading(false);
     }, 1500);
 
     supabase.auth
@@ -37,11 +44,13 @@ export default function Home() {
         if (!active) return;
         window.clearTimeout(timeout);
         setSession(data.session);
+        if (!data.session && shouldOpenAuth()) setShowAuth(true);
         setLoading(false);
       })
       .catch(() => {
         if (!active) return;
         window.clearTimeout(timeout);
+        if (shouldOpenAuth()) setShowAuth(true);
         setLoading(false);
       });
 
@@ -60,16 +69,27 @@ export default function Home() {
   }, []);
 
   if (loading) return <SplashScreen />;
-  if (mobilletTest && !session) {
+  if (session) return <FinanceApp key={session.user.id} session={session} />;
+  if (showAuth) {
     return (
-      <main className="data-view academy-view" dir="rtl" style={{ maxWidth: "680px", margin: "2rem auto", padding: "1rem" }}>
-        <button className="secondary-button small" onClick={() => setMobilletTest(false)} style={{ marginBottom: "1rem" }} type="button">
-          بازگشت به صفحه ورود
-        </button>
-        <MobilletPanel testMode onSynced={async () => {}} />
-      </main>
+      <AuthScreen
+        onBack={
+          isNativeAndroidApp()
+            ? undefined
+            : () => {
+                setShowAuth(false);
+                window.scrollTo(0, 0);
+              }
+        }
+      />
     );
   }
-  if (!session) return <AuthScreen onTestMobillet={() => setMobilletTest(true)} />;
-  return <FinanceApp key={session.user.id} session={session} />;
+  return (
+    <LandingPage
+      onStart={() => {
+        setShowAuth(true);
+        window.scrollTo(0, 0);
+      }}
+    />
+  );
 }
