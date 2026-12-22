@@ -65,7 +65,27 @@ jobs:
         id: version
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/check-android-version.mjs "$BASE"
+        run: |
+          # A workflow-only fix retries the last source commit against its original parent.
+          if git diff --quiet "$BASE" HEAD -- . ':(exclude).github/workflows/android.yml'; then
+            source_commit=$(git log -1 --format=%H -- . ':(exclude).github/workflows/android.yml')
+            BASE=$(git rev-parse "$source_commit^")
+          fi
+          node scripts/check-android-version.mjs "$BASE"
+
+      - name: Check signing configuration before building
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          HAS_STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD != '' }}
+          HAS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          HAS_CERT: ${{ vars.ANDROID_CERT_SHA256 != '' }}
+        run: |
+          if [[ "$HAS_STORE$HAS_PASSWORD$HAS_ALIAS$HAS_KEY_PASSWORD$HAS_CERT" != truetruetruetruetrue ]]; then
+            echo "::error::Configure the missing Android signing secrets and certificate variable using docs/ANDROID_RELEASE.md, then rerun this job."
+            exit 1
+          fi
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -74,11 +94,8 @@ jobs:
           java-version: 21
           cache: gradle
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Install Android SDK 36 with the runner's SDK manager
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
 
       - name: Install dependencies
         run: npm ci
