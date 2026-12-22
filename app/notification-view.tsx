@@ -1,5 +1,6 @@
 "use client";
 
+import { isNativeAndroidApp } from "../lib/android-sms";
 import { Bell, Check, ShieldCheck, Smartphone, Target, X } from "lucide-react";
 import type { FormEvent } from "react";
 import type { NotificationDelivery, NotificationPreferences } from "./finance-types";
@@ -27,7 +28,9 @@ export function NotificationView({
   onSave,
 }: Props) {
   const supported = permission !== "unsupported";
-  const statusText = !supported
+  const statusText = isNativeAndroidApp()
+    ? "اعلان فوری در نسخه وب فعال می‌شود"
+    : !supported
     ? "این مرورگر از اعلان PWA پشتیبانی نمی‌کند"
     : pushEnabled
       ? "اعلان روی این دستگاه فعال است"
@@ -53,7 +56,7 @@ export function NotificationView({
           <div>
             <span>این دستگاه</span>
             <h2>{statusText}</h2>
-            <p>هر گوشی یا مرورگر باید یک‌بار جداگانه برای دریافت اعلان فعال شود.</p>
+            <p>{isNativeAndroidApp() ? "گزارش‌ها و تنظیمات اینجا در دسترس‌اند. برای دریافت اعلان فوری، نسخه وب را فعال کن." : "هر گوشی یا مرورگر باید یک‌بار جداگانه برای دریافت اعلان فعال شود."}</p>
           </div>
           {pushEnabled ? (
             <button className="secondary-button notification-device-button" type="button" onClick={() => void onDisable()}>

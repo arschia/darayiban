@@ -1,10 +1,13 @@
 name: Android APK
 
 on:
-  workflow_dispatch:
   pull_request:
     paths:
       - "android/**"
+      - "android-version.json"
+      - "scripts/check-android-version.mjs"
+      - "tsconfig.json"
+      - "postcss.config.mjs"
       - "app/**"
       - "lib/**"
       - "public/**"
@@ -19,6 +22,10 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "android-version.json"
+      - "scripts/check-android-version.mjs"
+      - "tsconfig.json"
+      - "postcss.config.mjs"
       - "app/**"
       - "lib/**"
       - "public/**"
@@ -34,7 +41,7 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -44,12 +51,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      - name: Require a new release version
+        id: version
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/check-android-version.mjs "$BASE"
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -70,59 +86,106 @@ jobs:
       - name: Build web bundle and sync Capacitor
         run: npm run android:sync
 
-      - name: Build and lint Android app
+      - name: Run Android checks and build PR variants without signing secrets
         working-directory: android
-        run: ./gradlew testDebugUnitTest assembleDebug lintDebug --stacktrace
-
-      - name: Verify APK signature and assistant assets
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | sed -n '1,5p'
-          python - <<'PY'
-          import zipfile
-          with zipfile.ZipFile('android/app/build/outputs/apk/debug/app-debug.apk') as apk:
-              scripts = [name for name in apk.namelist() if name.startswith('assets/public/') and name.endswith('.js')]
-              assert any(b'financial-assistant' in apk.read(name) for name in scripts), 'Assistant missing from APK'
-              assert not any(name.endswith('.apk') for name in apk.namelist()), 'Nested APK found'
-          print('Assistant verified inside the signed APK')
-          PY
+          ./gradlew testDebugUnitTest lintDebug
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ./gradlew assembleDebug assembleRelease
+            test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          fi
 
-      - name: Upload installable APK
-        uses: actions/upload-artifact@v4
+      - name: Sign production APK and verify identity
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+          VERSION: ${{ steps.version.outputs.versionName }}
+          CODE: ${{ steps.version.outputs.versionCode }}
+          APK: ${{ steps.version.outputs.apk }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?}" "${ANDROID_STORE_PASSWORD:?}" "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEY_PASSWORD:?}" "${EXPECTED_CERT:?}"
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/android-release.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          ./gradlew --no-daemon assembleRelease
+          unset ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p ../release
+          cp app/build/outputs/apk/release/app-release.apk "../release/$APK"
+          cd ../release
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
+          cat "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: ${EXPECTED_CERT,,}" "$RUNNER_TEMP/cert.txt"
+          if grep -qi 'CN=Android Debug' "$RUNNER_TEMP/cert.txt"; then exit 1; fi
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='app.darayiban.mobile' versionCode='$CODE' versionName='$VERSION'" "$RUNNER_TEMP/package.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/package.txt"; then exit 1; fi
+          python - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile(os.environ["APK"]) as archive:
+              names = archive.namelist()
+              assert "assets/public/index.html" in names
+              assert not any(n.endswith(".apk") for n in names)
+              scripts = [archive.read(n) for n in names if n.startswith("assets/public/") and n.endswith(".js")]
+              for marker in (b"financial-assistant", b"mcp_read", b"ingest-sms", b"/api/market-prices"):
+                  assert any(marker in js for js in scripts), marker
+          PY
+          sha256sum "$APK" > "$APK.sha256"
+          node --input-type=module <<'JS'
+          import fs from "node:fs";
+          const asset = process.env.APK;
+          const sha256 = fs.readFileSync(asset + ".sha256", "utf8").split(" ")[0];
+          fs.writeFileSync("android-download.json", JSON.stringify({asset,sha256,size:fs.statSync(asset).size}) + "\n");
+          JS
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
-          name: darayiban-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: verified-android
+          path: release/
           if-no-files-found: error
           retention-days: 14
 
-  publish-android:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      notes: ${{ steps.version.outputs.notes }}
+      apk: ${{ steps.version.outputs.apk }}
+
+  publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build-debug-apk
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: android-v1.1.1
     steps:
-      - name: Checkout release notes
-        uses: actions/checkout@v4
-
-      - name: Download verified APK
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: darayiban-android-debug
-          path: release-apk
-
-      - name: Publish the Android assistant release
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-android
+          path: release
+      - name: Publish once and fail on duplicate release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          APK: ${{ needs.build.outputs.apk }}
+          NOTES: ${{ needs.build.outputs.notes }}
         run: |
-          mv release-apk/app-debug.apk release-apk/darayiban-android.apk
-          (cd release-apk && sha256sum darayiban-android.apk > darayiban-android.apk.sha256)
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "This version is already published; increment the version and release tag for a new release."
-            exit 0
+          set -euo pipefail
+          (cd release && sha256sum -c "$APK.sha256")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release already exists. Increase both version fields."
+            exit 1
           fi
-          gh release create "$RELEASE_TAG" release-apk/darayiban-android.apk release-apk/darayiban-android.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "دارایی‌بان اندروید ۱.۱.۱؛ اصلاح ثبت خودکار پیامک" \
-            --notes-file docs/ANDROID_1.1.1.md
+          gh release create "$TAG" "release/$APK" "release/$APK.sha256" release/android-download.json \
+            --target "$GITHUB_SHA" --title "Darayiban $TAG" --notes-file "$NOTES"

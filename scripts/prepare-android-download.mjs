@@ -1,36 +1,27 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, writeFile, rm } from "node:fs/promises";
+import { apk, download, releaseUrl } from "../lib/android-release.ts";
 
-// Pin the signed release: a failed download must never publish an older APK.
-const releaseUrl = "https://github.com/arschia/darayiban/releases/download/android-v1.1.1/darayiban-android.apk";
-const expectedSha256 = "27b4ddd96e07a361feb5d699c8e4f7caf2ee1536d4846c66c975078b6035da69";
-const expectedSize = 6306844;
 const directory = new URL("../public/downloads/", import.meta.url);
-const destination = new URL("darayiban-android.apk", directory);
-
-function verified(bytes) {
-  return bytes.length === expectedSize
-    && createHash("sha256").update(bytes).digest("hex") === expectedSha256;
+await mkdir(directory, { recursive: true });
+for (const name of await readdir(directory)) {
+  if (/^darayiban-android.*\.apk(?:\.sha256|\.tmp)?$/.test(name)) {
+    await rm(new URL(name, directory));
+  }
 }
-
-let bytes;
-try {
-  bytes = await readFile(destination);
-} catch (error) {
-  if (error.code !== "ENOENT") throw error;
-}
-
-if (!bytes || !verified(bytes)) {
+if (download === null) {
+  console.log("Android release pending. Both web download links are disabled.");
+} else {
   const response = await fetch(releaseUrl, { signal: AbortSignal.timeout(120000) });
-  if (!response.ok) throw new Error(`Android release download failed: HTTP ${response.status}`);
-  bytes = Buffer.from(await response.arrayBuffer());
-  if (!verified(bytes)) throw new Error("Android release size or SHA-256 does not match the pinned APK.");
-
-  await mkdir(directory, { recursive: true });
-  const temporary = new URL("darayiban-android.apk.tmp", directory);
+  if (!response.ok) throw Error("Android release download failed: HTTP " + response.status);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length !== download.size ||
+      createHash("sha256").update(bytes).digest("hex") !== download.sha256) {
+    throw Error("Android release size or SHA-256 mismatch");
+  }
+  const temporary = new URL(apk + ".tmp", directory);
   await writeFile(temporary, bytes);
-  await rename(temporary, destination);
+  await rename(temporary, new URL(apk, directory));
+  await writeFile(new URL(apk + ".sha256", directory), download.sha256 + "  " + apk + "\n");
+  console.log("Verified " + apk);
 }
-
-await writeFile(new URL("darayiban-android.apk.sha256", directory), `${expectedSha256}  darayiban-android.apk\n`);
-console.log(`Verified Android 1.1.1 download: ${bytes.length} bytes (${expectedSha256}).`);

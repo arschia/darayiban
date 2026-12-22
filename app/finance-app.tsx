@@ -62,6 +62,8 @@ import {
   needsMobilletCleanup,
   visibleTransactionTags,
 } from "../lib/mobillet-format";
+import { productionSiteUrl } from "../lib/site-url";
+import { apk, download, versionName } from "../lib/android-release";
 import { AndroidSmsStatus, isNativeAndroidApp, SmsBridge } from "../lib/android-sms";
 import { base64UrlToUint8Array, VAPID_PUBLIC_KEY } from "../lib/push";
 import { NotificationView } from "./notification-view";
@@ -1156,14 +1158,16 @@ function AssetsView({ assets, targets, currency, openModal }: { assets: Asset[];
     if (!quiet) setMarketLoading(true);
     try {
       let data: MarketPricesPayload | null = null;
-      if (!isNativeAndroidApp()) {
-        const res = await fetch("/api/market-prices");
+      const native = isNativeAndroidApp();
+      {
+        const res = await fetch(native ? productionSiteUrl + "/api/market-prices" : "/api/market-prices");
         if (res.ok) {
           const parsed = (await res.json()) as MarketPricesPayload;
           if (parsed?.ok) data = parsed;
         }
       }
       if (!data) {
+        if (native) throw new Error("Market prices unavailable");
         data = await fetchAllMarketPrices();
       }
       setMarket(data);
@@ -1601,10 +1605,10 @@ function InstallView() {
       <div className="install-grid">
         <article className={platform === "ios" ? "panel install-guide recommended" : "panel install-guide"}><div className="install-guide-head"><span><Smartphone size={23} /></span><div><h2>آیفون و آیپد</h2><p>نصب از مرورگر Safari</p></div>{platform === "ios" && <em>دستگاه شما</em>}</div><ol><li>همین صفحه را در <strong>Safari</strong> باز کن.</li><li>پایین صفحه روی دکمه <Share2 size={15} /> <strong>Share</strong> بزن.</li><li>گزینه <strong>Add to Home Screen</strong> را انتخاب کن.</li><li>بالا روی <strong>Add</strong> بزن تا آیکن برنامه اضافه شود.</li></ol></article>
         <article className={platform === "android" ? "panel install-guide recommended" : "panel install-guide"}>
-          <div className="install-guide-head"><span><Download size={23} /></span><div><h2>نسخه اندروید</h2><p>نسخه ۱.۱.۱ · همراه دستیار هوش مصنوعی Gemini</p></div>{platform === "android" && <em>دستگاه شما</em>}</div>
+          <div className="install-guide-head"><span><Download size={23} /></span><div><h2>نسخه اندروید</h2><p>نسخه <bdi>{versionName}</bdi> · همراه دستیار هوش مصنوعی Gemini</p></div>{platform === "android" && <em>دستگاه شما</em>}</div>
           <ol><li>روی دکمه <strong>دانلود APK</strong> بزن.</li><li>اگر اندروید پرسید، اجازه نصب از مرورگر را تأیید کن.</li><li>بعد از ورود، در بخش آموزش روی <strong>فعال‌کردن ثبت خودکار</strong> بزن و مجوز پیامک را بده.</li></ol>
           <div className="android-apk-actions">
-            <a className="primary-button install-button inline" href="https://selfmali.vercel.app/downloads/darayiban-android.apk" download="darayiban-android-1.1.1.apk"><Download size={18} /> دانلود اندروید با دستیار مالی</a>
+            {download ? <a className="primary-button install-button inline" href={productionSiteUrl + "/downloads/" + apk} download={apk}><Download size={18} /> دانلود اندروید با دستیار مالی</a> : <p>نسخه جدید در حال آماده‌سازی است.</p>}
             {promptEvent && !installed ? <button className="android-pwa-link" onClick={() => void install()} type="button">نصب نسخه PWA</button> : null}
           </div>
         </article>
@@ -1618,6 +1622,23 @@ export function FinanceApp({ session }: { session: Session }) {
   const [activeView, setActiveView] = useState<ViewId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal, setModal] = useState<ModalKind>(null);
+  useEffect(() => {
+    if (!isNativeAndroidApp()) return;
+    const handler = App.addListener("backButton", () => {
+      if (modal) {
+        document.querySelector<HTMLButtonElement>('.modal-card header button')?.click();
+      } else if (menuOpen) {
+        setMenuOpen(false);
+      } else if (activeView !== "dashboard") {
+        setActiveView(activeView === "trash" ? "transactions" : "dashboard");
+        window.scrollTo(0, 0);
+      } else {
+        void App.minimizeApp();
+      }
+    });
+    return () => { void handler.then(listener => listener.remove()); };
+  }, [activeView, menuOpen, modal]);
+
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingBankBalance, setEditingBankBalance] = useState<BankBalance | null>(null);
   const [quickNoteTx, setQuickNoteTx] = useState<Transaction | null>(null);
@@ -1725,7 +1746,7 @@ export function FinanceApp({ session }: { session: Session }) {
       const data = event.data as { type?: string; url?: string } | null;
       if (data?.type !== "OPEN_NOTIFICATION_URL" || typeof data.url !== "string") return;
       try {
-        const parsed = new URL(data.url, window.location.origin);
+        const parsed = new URL(data.url, isNativeAndroidApp() ? productionSiteUrl : window.location.origin);
         if (parsed.searchParams.has("assistant")) setActiveView("assistant");
         const txId = parsed.searchParams.get("tx");
         if (txId) void openTransactionPrompt(txId);
@@ -1782,7 +1803,7 @@ export function FinanceApp({ session }: { session: Session }) {
   useEffect(() => {
     let cancelled = false;
     async function syncPushStatus() {
-      if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      if (isNativeAndroidApp() || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
         if (!cancelled) setPushPermission("unsupported");
         return;
       }
@@ -1814,7 +1835,7 @@ export function FinanceApp({ session }: { session: Session }) {
 
   async function enablePushNotifications() {
     setNotice(null);
-    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    if (isNativeAndroidApp() || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       setPushPermission("unsupported");
       setNotice("این مرورگر از اعلان‌های PWA پشتیبانی نمی‌کند.");
       return;
@@ -2287,6 +2308,7 @@ export function FinanceApp({ session }: { session: Session }) {
         <button className="close-menu" onClick={() => setMenuOpen(false)} aria-label="بستن منو" type="button"><X size={19} /></button>
         <nav className="main-nav" aria-label="منوی اصلی">
           {navItems.map((item) => {
+            if (item.id === "mobillet" && isNativeAndroidApp()) return null;
             const Icon = item.icon;
             const count = item.id === "obligations" ? obligations.filter((obligation) => !["settled", "cancelled"].includes(obligation.status)).length : item.id === "trash" ? trashTransactions.length : 0;
             return (

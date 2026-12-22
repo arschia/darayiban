@@ -1,15 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "git": { "deploymentEnabled": { "feature/remote-mcp": false } },
+  "git": { "deploymentEnabled": { "feature/remote-mcp": false, "feature/android-1.2.0": false } },
   "installCommand": "npm ci",
   "buildCommand": "npm run build:vercel",
   "headers": [
     {
-      "source": "/downloads/darayiban-android.apk",
+      "source": "/downloads/:file(.*\\.apk)",
       "headers": [
         { "key": "Content-Type", "value": "application/vnd.android.package-archive" },
-        { "key": "Content-Disposition", "value": "attachment; filename=\"darayiban-android-1.1.1.apk\"" },
+        { "key": "Content-Disposition", "value": "attachment" },
         { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
       ]
     }

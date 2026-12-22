@@ -36,12 +36,13 @@ export function AuthScreen({ onBack }: { onBack?: () => void }) {
 
   useEffect(() => {
     if (!isNativeAndroidApp()) return;
+    let disposed = false;
     let handledUrl: string | null = null;
     let urlListener: { remove: () => Promise<void> } | null = null;
     let resumeListener: { remove: () => Promise<void> } | null = null;
 
     async function handleCallback(url: string) {
-      if (!url.startsWith(nativeAuthRedirectUrl) || url === handledUrl) return;
+      if (disposed || !url.startsWith(nativeAuthRedirectUrl) || url === handledUrl) return;
       handledUrl = url;
       try {
         await Browser.close().catch(() => undefined);
@@ -53,11 +54,12 @@ export function AuthScreen({ onBack }: { onBack?: () => void }) {
       }
     }
 
-    void App.addListener("appUrlOpen", ({ url }) => void handleCallback(url)).then((listener) => { urlListener = listener; });
-    void App.addListener("resume", () => setGoogleLoading(false)).then((listener) => { resumeListener = listener; });
+    void App.addListener("appUrlOpen", ({ url }) => void handleCallback(url)).then((listener) => { if (disposed) void listener.remove(); else urlListener = listener; });
+    void App.addListener("resume", () => setGoogleLoading(false)).then((listener) => { if (disposed) void listener.remove(); else resumeListener = listener; });
     void App.getLaunchUrl().then((result) => { if (result?.url) void handleCallback(result.url); });
 
     return () => {
+      disposed = true;
       void urlListener?.remove();
       void resumeListener?.remove();
     };

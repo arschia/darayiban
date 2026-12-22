@@ -47,3 +47,11 @@ next-env.d.ts
 # Verified release installers are prepared at build time.
 /public/downloads/*.apk
 /public/downloads/*.sha256
+
+# Android signing material must stay outside the repository.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.keystore.b64
+keystore.properties
