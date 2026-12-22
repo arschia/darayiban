@@ -7,6 +7,7 @@ export type ViewId =
   | "assets"
   | "budget"
   | "mobillet"
+  | "agents"
   | "academy"
   | "install"
   | "notifications"
@@ -71,6 +72,8 @@ export type BudgetTarget = {
 export type AutomationToken = {
   id: string;
   label: string;
+  scopes: string[];
+  expires_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
   created_at: string;

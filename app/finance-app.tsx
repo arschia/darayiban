@@ -23,6 +23,7 @@ import {
   HandCoins,
   House,
   Landmark,
+  Plug,
   LockKeyhole,
   LogOut,
   Menu,
@@ -50,6 +51,8 @@ import {
   type MarketPriceItem,
   type MarketPricesPayload,
 } from "../lib/market-prices";
+import { AgentsView } from "./agents-view";
+import { ViewHeader } from "./view-header";
 import { smsEndpoint, supabase } from "../lib/supabase";
 import {
   extractMerchantKey,
@@ -106,6 +109,7 @@ const navItems: Array<{ id: ViewId; label: string; icon: typeof House }> = [
   { id: "assets", label: "دارایی‌ها", icon: Coins },
   { id: "budget", label: "بودجه‌بندی", icon: Target },
   { id: "mobillet", label: "موبایلت سامان", icon: Landmark },
+  { id: "agents", label: "اتصال ایجنت‌ها", icon: Plug },
   { id: "academy", label: "آموزش", icon: BookOpen },
   { id: "notifications", label: "اعلان‌ها", icon: Bell },
   { id: "install", label: "نصب برنامه", icon: Download },
@@ -222,15 +226,6 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
         <header><div><span>ثبت اطلاعات</span><h2>{title}</h2></div><button type="button" onClick={onClose} aria-label="بستن"><X size={20} /></button></header>
         {children}
       </section>
-    </div>
-  );
-}
-
-function ViewHeader({ kicker, title, text, action }: { kicker: string; title: string; text: string; action?: ReactNode }) {
-  return (
-    <div className="view-header">
-      <div><span>{kicker}</span><h1>{title}</h1><p>{text}</p></div>
-      {action}
     </div>
   );
 }
@@ -1662,7 +1657,7 @@ export function FinanceApp({ session }: { session: Session }) {
       supabase.from("assets").select("id,asset_type,quantity,purchase_price,purchase_date,notes").eq("user_id", userId).order("created_at", { ascending: false }),
       supabase.from("budgets").select("id,name,amount,currency,period_start,period_end,tag,notes").eq("user_id", userId).order("period_start", { ascending: false }),
       supabase.from("budget_targets").select("id,asset_type,target_percentage").eq("user_id", userId),
-      supabase.from("automation_tokens").select("id,label,last_used_at,revoked_at,created_at").eq("user_id", userId).order("created_at", { ascending: false }),
+      supabase.from("automation_tokens").select("id,label,last_used_at,revoked_at,created_at,scopes,expires_at").contains("scopes", ["sms"]).eq("user_id", userId).order("created_at", { ascending: false }),
       supabase.from("bank_balances").select("id,bank_name,account_hint,balance,currency,reported_at,updated_at").eq("user_id", userId).order("updated_at", { ascending: false }),
       supabase.from("notification_preferences").select("user_id,daily_limit,daily_limit_enabled,daily_summary_enabled,daily_summary_time,transaction_prompt_enabled,timezone").eq("user_id", userId).maybeSingle(),
       supabase.from("notification_deliveries").select("id,kind,title,body,status,sent_at,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(20),
@@ -1801,7 +1796,7 @@ export function FinanceApp({ session }: { session: Session }) {
   }, []);
 
   const refreshTokens = useCallback(async () => {
-    const { data } = await supabase.from("automation_tokens").select("id,label,last_used_at,revoked_at,created_at").eq("user_id", userId).order("created_at", { ascending: false });
+    const { data } = await supabase.from("automation_tokens").select("id,label,last_used_at,revoked_at,created_at,scopes,expires_at").contains("scopes", ["sms"]).eq("user_id", userId).order("created_at", { ascending: false });
     setTokens((data ?? []) as AutomationToken[]);
   }, [userId]);
 
@@ -2360,6 +2355,7 @@ export function FinanceApp({ session }: { session: Session }) {
           {activeView === "assets" && <AssetsView assets={assets} targets={targets} currency={currency} openModal={() => setModal("asset")} />}
           {activeView === "budget" && <BudgetView budgets={budgets} targets={targets} transactions={transactions} currency={currency} openModal={() => setModal("budget")} onDelete={(budget) => void deleteBudget(budget)} />}
           {activeView === "mobillet" && <section className="data-view academy-view"><ViewHeader kicker="بانک سامان" title="اتصال موبایلت (فقط‌خواندنی)" text="ورود امن فقط برای خواندن حساب‌ها و همگام‌سازی تراکنش‌ها بدون انتقال وجه." /><MobilletPanel userId={userId} onSynced={async () => { await loadData(true); }} /></section>}
+          {activeView === "agents" && <AgentsView key={userId} userId={userId} />}
           {activeView === "academy" && <AcademyView tokens={tokens} userId={userId} refreshTokens={refreshTokens} onSynced={async () => { await loadData(true); }} />}
           {activeView === "notifications" && <NotificationView preferences={notificationPreferences} deliveries={notificationDeliveries} pushEnabled={pushEnabled} permission={pushPermission} saving={saving} onEnable={enablePushNotifications} onDisable={disablePushNotifications} onSave={saveNotificationPreferences} />}
           {activeView === "install" && <InstallView />}

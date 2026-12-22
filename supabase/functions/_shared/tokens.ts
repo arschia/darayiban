@@ -18,7 +18,7 @@ export async function verifyAutomationToken(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: any,
   rawToken: string | null | undefined,
-  requiredScope?: "sms" | "bank_sync",
+  requiredScope: "sms" | "bank_sync" | "mcp_read",
 ): Promise<
   | { ok: true; token: VerifiedToken }
   | { ok: false; status: 401 | 403; error: string }
@@ -30,7 +30,7 @@ export async function verifyAutomationToken(
   const tokenHash = await sha256Hex(trimmed);
   const { data: tokenRow, error } = await db
     .from("automation_tokens")
-    .select("id,user_id,scopes")
+    .select("id,user_id,scopes,expires_at")
     .eq("token_hash", tokenHash)
     .is("revoked_at", null)
     .maybeSingle();
@@ -38,10 +38,17 @@ export async function verifyAutomationToken(
   if (error || !tokenRow) {
     return { ok: false, status: 401, error: "invalid_token" };
   }
+  const { scopes, expires_at } = tokenRow;
+  if (
+    (expires_at != null && !(Date.parse(expires_at) > Date.now())) ||
+    (requiredScope === "mcp_read" && !expires_at)
+  ) {
+    return { ok: false, status: 401, error: "invalid_token" };
+  }
   if (
     requiredScope &&
-    Array.isArray(tokenRow.scopes) &&
-    !tokenRow.scopes.includes(requiredScope)
+    (!Array.isArray(scopes) || !scopes.includes(requiredScope) ||
+      (scopes.includes("mcp_read") && scopes.length !== 1))
   ) {
     return { ok: false, status: 403, error: "scope_forbidden" };
   }

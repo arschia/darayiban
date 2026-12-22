@@ -39,28 +39,7 @@ export function localContext(now = new Date()) {
       .toISOString(),
   };
 }
-export function safeData(value: unknown): unknown {
-  if (typeof value === "string") {
-    return value.slice(0, 800).replace(
-      /(?:\d[ -]?){12,}/g,
-      "[شماره حساب پوشانده شد]",
-    );
-  }
-  if (Array.isArray(value)) return value.map(safeData);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        key === "id" && typeof item === "string" &&
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-            .test(item)
-          ? item
-          : safeData(item),
-      ]),
-    );
-  }
-  return value;
-}
+export { safeData } from "../_shared/finance.ts";
 export function publicError(code: string) {
   if (/record_changed/.test(code)) {
     return "این مورد بعد از بررسی تغییر کرده؛ اطلاعات تازه را ببین و دوباره درخواست بده.";

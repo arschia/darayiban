@@ -13,6 +13,7 @@ for (const name of ["core", "tools", "index", "assistant_test"]) {
     ),
     "utf8",
   );
+  source = source.replace("../_shared/finance.ts", "../../supabase/functions/_shared/finance.ts");
   source = source.replace(
     /npm:(@[^/]+\/[^@"']+|[^@/"']+)@[^/"']+(\/[^"']*)?/g,
     (_match, pkg, path) => pkg + (path ?? ""),

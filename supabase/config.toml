@@ -1,0 +1,4 @@
+project_id = "darayiban"
+
+[functions.mcp]
+verify_jwt = false

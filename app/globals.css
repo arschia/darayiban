@@ -4686,3 +4686,39 @@ option {
     animation-duration: 0.01ms !important;
   }
 }
+
+.agents-view .lesson-card,
+.agents-view .lesson-card > div,
+.agents-view form,
+.agents-view label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agents-view form,
+.agents-view label {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.agents-view input,
+.agents-view select {
+  min-width: 0;
+  width: 100%;
+  padding: 0.7rem;
+  background: var(--input-bg);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.agents-view code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.agents-view .agent-row {
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--border);
+}

@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "git": { "deploymentEnabled": { "feature/remote-mcp": false } },
   "installCommand": "npm ci",
   "buildCommand": "npm run build:vercel",
   "headers": [
